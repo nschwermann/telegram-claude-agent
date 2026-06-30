@@ -1,0 +1,91 @@
+# Foundry Bot — Architecture
+
+> Architecture, stack, and hosting/infra decisions. Started at kickoff on 2026-06-30; this is the
+> source of truth for *how* the system is built. New decisions get logged in `DECISIONS.md`.
+
+## Stack
+
+A thin, always-on **listener/bridge** owns the Telegram connection and the timing; the actual thinking
+is delegated to the **Claude Code CLI** (`claude -p`), which (being a full agent with file access) reads
+docs, writes vault notes, and drafts replies. The listener is deliberately dumb — its only jobs are to
+notice when the engine should run and to relay text in and out.
+
+- **Listener/bridge:** TypeScript / Node.js (Nathan's strongest). Telegram via **grammY**. Persistent
+  `getUpdates` long-poll loop; in-process debounce timer for the proactive pass.
+- **Telegram MCP server:** a local MCP server (`@modelcontextprotocol/sdk`) wrapping Telegram ops as
+  tools — `get_new_messages`, `download_file`, `send_message`, `send_animation` — so the engine reads/
+  posts the channel via clean tool calls. Reusable by Cowork later; not a substitute for the listener.
+- **Engine:** **`claude -p`** (headless Claude Code CLI), working dir = the Obsidian vault, Telegram MCP
+  attached. Auth swappable via `CLAUDE_AUTH_MODE` (`subscription` default | `apikey`). **Haiku** for
+  triage/classification; escalate to a larger model only when posting or writing a substantive summary.
+- **State:** **better-sqlite3** — checkpoint, processed-update dedup, post audit log, doc cache,
+  `review_items`. Schema in `docs/PRD.md` (Data models).
+- **Vault writes:** direct local filesystem writes (the process runs on the machine where the
+  iCloud-synced vault lives — no sync API). Frontmatter + `[[wikilinks]]` + callouts; append-or-create,
+  stable filenames, never overwrite human edits.
+- **GIFs:** Giphy/Tenor search API → result URL → Telegram `sendAnimation`. No file hosting.
+
+## Hosting / infrastructure
+
+- **Local-only** on Nathan's machine. **No cloud / Railway / VPS / metered API-key billing** — by
+  decision (cost is the hard constraint). Accepted trade-off: **machine off ⇒ bot offline** (fine for v1).
+- **Keep-alive:** a macOS **`launchd`** agent (or `pm2`) restarts the listener on crash / at login. No
+  cron — the proactive pass is an internal timer in the same process.
+- **Config & secrets:** `.env` (gitignored) — `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`,
+  `CLAUDE_AUTH_MODE`, `ANTHROPIC_API_KEY` (only if `apikey`), `GIPHY_API_KEY` / `TENOR_API_KEY`,
+  `PERSONALITY_LEVEL`, debounce params (idle ms, max-wait, msg cap), thresholds, caps, shadow + mute
+  flags. Commit `.env.example` with placeholders only.
+
+## Data boundary (architectural invariant)
+
+Capture and sharing are **separate paths with different privileges**:
+- **Capture** (writing *into* the vault) may read broadly across the vault.
+- **Sharing** (posting *out* to the channel) is gated: an allowed-source resolver passes the engine
+  **only** in-scope notes (native under `Futures Foundry/` / `studio: Futures Foundry`, or adjacent
+  `ff_share: true`) and redacts confidential callouts. Every post logs its source notes.
+
+This split must be enforced in code before any live posting — see `CLAUDE.md` guardrails, brain PRD §5A,
+and the Source Scope & Labeling Guidelines.
+
+## System diagram
+
+See the ASCII architecture diagram in brain PRD §7 (listener → reactive/proactive paths → `claude -p`
+engine → Telegram MCP send + vault writes → SQLite state). Reproduce/refine here as the build firms up.
+
+## Key technical decisions (ADR-lite)
+
+Record each significant choice as it's made. Format:
+
+### ADR-001: Engine = Claude Code CLI on subscription (no metered API key)
+- **Date:** 2026-06-30
+- **Status:** accepted
+- **Context:** Metered API billing is the hard cost constraint and is ruled out. The bot needs a
+  full-agent engine that can read docs and write the vault.
+- **Decision:** Drive `claude -p` (headless Claude Code CLI) under Nathan's subscription. Build auth
+  swappable behind `CLAUDE_AUTH_MODE` so a ToS change is a config flip, not a rewrite.
+- **Consequences:** Draws from Nathan's shared Claude Code budget → cap calls/hour, Haiku-first triage.
+  ToS volatility (June-15 headless billing split currently **paused**) — revisit before long-term
+  reliance; `apikey` mode is the fallback (cost reappears). Keep framed as internal studio tooling.
+
+### ADR-002: Local-only hosting, always-on listener (no webhook)
+- **Date:** 2026-06-30
+- **Status:** accepted
+- **Context:** Real-time @-mention response needs something running 24/7 to notice the mention; a
+  webhook would require hosting a public HTTPS endpoint.
+- **Decision:** Run a single always-on local process with a blocking `getUpdates` long-poll loop;
+  keep-alive via `launchd`/`pm2`. No webhook, no cloud.
+- **Consequences:** Near-instant reaction with no public endpoint; bot is offline when the machine is
+  off (accepted for v1). `getUpdates` XOR webhook — committed to polling.
+
+### ADR-003: Debounce-on-lull proactive trigger (not per-message, not fixed hourly)
+- **Date:** 2026-06-30
+- **Status:** accepted
+- **Context:** Per-message real-time reasoning answers worse (half-thoughts in bursts) and burns the
+  shared Claude budget fastest exactly when the channel is busy.
+- **Decision:** Batch ambient messages by conversational beat — idle timer (~30–90s) + max-wait cap
+  (~10 min / N msgs); a cheap Haiku/heuristic pre-filter gates escalation to a larger model.
+- **Consequences:** Better context, far fewer inference calls, better social timing; ~1 min lull
+  latency (still feels live). Reactive @-mention path is exempt and fires immediately.
+
+_(Add new ADRs below as the build progresses. Summarize material ones back to the brain per the
+write-back rule in `CLAUDE.md`.)_

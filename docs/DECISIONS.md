@@ -1,0 +1,17 @@
+# Foundry Bot — Decision Log
+
+> Running log of technical decisions made in this repo (ADR-lite). The brain owns *business*
+> decisions; this owns *technical* ones. When a decision materially affects scope, cost, or timeline,
+> post a terse pointer back to the canonical note per the write-back rule in `CLAUDE.md`.
+
+| Date | Decision | Rationale | Links |
+|------|----------|-----------|-------|
+| 2026-06-30 | Repo scaffolded (meta-layer) via `/kickoff` | Standard kickoff; stack/hosting captured in `ARCHITECTURE.md` | `PROJECT_BRIEF.md` |
+| 2026-06-30 | Listener language = TypeScript + grammY | Nathan's strongest; small surface; PRD's primary recommendation | `ARCHITECTURE.md` |
+| 2026-06-30 | Engine = `claude -p` on subscription, swappable auth | Cost is the hard constraint; no metered API key | ADR-001 |
+| 2026-06-30 | Local-only hosting, always-on long-poll listener (no webhook) | Real-time @-mention without a public endpoint or cloud | ADR-002 |
+| 2026-06-30 | Debounce-on-lull proactive trigger | Better context + far fewer inference calls vs per-message | ADR-003 |
+| 2026-06-30 | Sprints map 1:1 to PRD §9 phases; Sprint 1 = Phase 0 + Phase 1 | Follow the PRD's vetted phasing; infra-first | `SPRINTS.md` |
+
+_Append rows as decisions are made. For larger decisions, write a full ADR in `ARCHITECTURE.md` and
+link it here._
