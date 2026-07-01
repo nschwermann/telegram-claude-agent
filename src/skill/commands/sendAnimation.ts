@@ -16,11 +16,11 @@ export async function sendAnimation(flags: Flags, ctx: Ctx) {
     replyTo: flags['reply-to'],
   });
 
-  const target = resolveTargetChat(ctx);
+  const target = resolveTargetChat(ctx, flags.to);
 
   if (ctx.cfg.muteSends) {
-    ctx.repos.posts.insert({ type: 'gif', text: caption ?? animation, reasoning: 'MUTE_SENDS=true: suppressed' });
-    return { ok: true as const, muted: true as const };
+    ctx.repos.posts.insert({ type: 'gif', text: caption ?? animation, reasoning: 'MUTE_SENDS=true: suppressed', chat_id: target });
+    return { ok: true as const, muted: true as const, chat_id: target };
   }
 
   const sent = await withRetry(() =>
@@ -30,6 +30,6 @@ export async function sendAnimation(flags: Flags, ctx: Ctx) {
     }),
   );
 
-  ctx.repos.posts.insert({ type: 'gif', text: caption ?? animation });
-  return { ok: true as const, message_id: sent.message_id };
+  ctx.repos.posts.insert({ type: 'gif', text: caption ?? animation, chat_id: target });
+  return { ok: true as const, message_id: sent.message_id, chat_id: target };
 }

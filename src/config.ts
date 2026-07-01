@@ -169,11 +169,14 @@ export function loadConfig(): AppConfig {
 
 export interface SkillConfig {
   botToken: string;
+  /** The FF group chat id (also the default `--to group`). */
   chatId: number;
-  /** The chat sends go to this run. Fixed per-invocation by the engine; the model can't
-   *  choose it. Defaults to the primary chat. */
+  /** Nathan's DM chat id (`--to dm`), if configured. */
+  dmChatId?: number;
+  /** The chat sends default to this run (the originating chat). The model may override with
+   *  `--to group|dm|<id>`, validated against allowedChats. */
   targetChatId: number;
-  /** Chats a send is permitted to target (defense-in-depth on targetChatId). */
+  /** Chats a send is permitted to target. */
   allowedChats: number[];
   dbPath: string;
   downloadDir: string;
@@ -214,9 +217,12 @@ export function loadSkillConfig(): SkillConfig {
   const allowedChats = parseChatList(raw('TELEGRAM_ALLOWED_CHATS'), [parsed.data.chatId]);
   const target = raw('TELEGRAM_TARGET_CHAT');
   const targetChatId = target !== undefined ? Number(target) : parsed.data.chatId;
+  const dm = raw('TELEGRAM_DM_CHAT');
+  const dmChatId = dm !== undefined ? Number(dm) : undefined;
 
   return {
     ...parsed.data,
+    dmChatId,
     targetChatId,
     allowedChats,
     muteSends: boolEnv('MUTE_SENDS', false),

@@ -103,6 +103,7 @@ function buildEnv(cfg: AppConfig, targetChatId?: number): NodeJS.ProcessEnv {
   // Per-run send destination (fixed here; the model cannot choose it) + the allowlist.
   env.TELEGRAM_TARGET_CHAT = String(targetChatId ?? cfg.telegramChatId);
   env.TELEGRAM_ALLOWED_CHATS = cfg.allowedChatIds.join(',');
+  if (cfg.telegramDmChatId !== undefined) env.TELEGRAM_DM_CHAT = String(cfg.telegramDmChatId);
   env.FOUNDRY_DB_PATH = cfg.dbPath;
   env.DOWNLOAD_DIR = cfg.downloadDir;
   env.MUTE_SENDS = String(cfg.muteSends);

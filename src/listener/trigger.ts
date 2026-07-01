@@ -73,6 +73,24 @@ function senderName(m: Message): string {
     : [m.from?.first_name, m.from?.last_name].filter(Boolean).join(' ');
 }
 
+/** Recent conversation in this chat (incoming + Brokk's own outgoing), oldest→newest, so a
+ *  reply keeps context across turns. Excludes the current triggering message. */
+function buildHistory(repos: Repos, chatId: number, currentMessageId: number): string {
+  const incoming = repos.messages
+    .getRecentByChat(chatId, 12)
+    .filter((mm) => mm.message_id !== currentMessageId)
+    .map((mm) => ({ ts: mm.ts, who: mm.from_user ?? 'user', text: mm.text ?? '' }));
+  const outgoing = repos.posts
+    .getRecentByChat(chatId, 10)
+    .map((o) => ({ ts: o.ts, who: 'Brokk', text: o.text ?? '' }));
+  return [...incoming, ...outgoing]
+    .filter((x) => x.text)
+    .sort((a, b) => a.ts - b.ts)
+    .slice(-14)
+    .map((x) => `${x.who}: ${x.text}`)
+    .join('\n');
+}
+
 /** Build the onUpdates handler for runLoop. Responds to at most one message per batch. */
 export function makeReactiveTrigger(deps: TriggerDeps) {
   return async function onUpdates(updates: Update[]): Promise<void> {
@@ -97,9 +115,10 @@ export function makeReactiveTrigger(deps: TriggerDeps) {
     // can answer e.g. "did you get my invite?". The DM is fully open; the group reply carries
     // a privacy guardrail (share only the exact FF fact, never leak Nathan's other data).
     const isDm = m.chat.type === 'private';
+    const history = buildHistory(deps.repos, m.chat.id, m.message_id);
     const result = await withTyping(deps.api, m.chat.id, () =>
       runClaude(deps.cfg, {
-        prompt: buildReplyPrompt(senderName(m), m.text ?? '', m.message_id, isDm),
+        prompt: buildReplyPrompt(senderName(m), m.text ?? '', m.message_id, isDm, history),
         systemPrompt: personaSystemPrompt(deps.botUsername),
         model: deps.cfg.claudeModelHeavy, // Sonnet 5 for substantive replies
         targetChatId: m.chat.id, // reply in the chat the message came from

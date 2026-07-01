@@ -31,15 +31,17 @@ node ~/Workspace/foundry-bot/dist/skill/cli.js get-new-messages --since 0 --limi
 - Output: `{ "messages": [...], "count": N, "max_update_id": M }`. Pass `max_update_id` back as the next `--since`.
 
 ### send-message
-Send a message to the Futures Foundry channel. The channel is fixed by configuration —
-you cannot choose a different chat.
+Send a message. By default it goes to the CURRENT chat (where the request came from). To send
+to a different allowlisted chat, pass `--to`.
 ```
 node ~/Workspace/foundry-bot/dist/skill/cli.js send-message --text "⚒️ Aye, I've logged it." --reply-to 1234
+node ~/Workspace/foundry-bot/dist/skill/cli.js send-message --to group --text "Good luck at the lunch, Alex!"
 ```
 - `--text <string>` (required).
+- `--to group|dm|<chatId>` (optional): destination. Default = current chat. Use `--to group` to post in the Futures Foundry group (e.g. when Nathan asks you from his DM to say something there).
 - `--reply-to <message_id>` (optional): reply in-thread.
-- `--html` or `--markdown` (optional): parse mode. Default is plain text — prefer plain unless you need formatting (it avoids escaping pitfalls).
-- Output: `{ "ok": true, "message_id": N, "ts": T }`, or `{ "ok": true, "muted": true }` when sends are muted.
+- `--html` or `--markdown` (optional): parse mode. Default plain text.
+- Output: `{ "ok": true, "message_id": N, "ts": T, "chat_id": C }`, or `{ "ok": true, "muted": true, "chat_id": C }`. The `chat_id` tells you exactly where it went — only claim you posted somewhere if this confirms it.
 
 ### download-file
 Download a file shared in the channel (Telegram cloud limit is 20 MB).

@@ -81,4 +81,11 @@ CREATE TABLE review_items (
 );
 `,
   },
+  {
+    version: 2,
+    name: 'posts-chat-id',
+    // Track which chat each outbound message went to — for audit and per-chat conversation
+    // history (so Brokk's own replies are part of the context on the next turn).
+    up: `ALTER TABLE posts ADD COLUMN chat_id INTEGER;`,
+  },
 ];

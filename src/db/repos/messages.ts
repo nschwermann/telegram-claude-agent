@@ -44,6 +44,17 @@ export class MessagesRepo {
       .all(sinceUpdateId, limit) as MessageView[];
   }
 
+  /** Recent incoming messages for one chat (for conversation history), oldest→newest. */
+  getRecentByChat(chatId: number, limit = 12): MessageView[] {
+    const rows = this.db
+      .prepare(
+        `SELECT update_id, message_id, chat_id, from_user, from_id, ts, text, reply_to, entities
+           FROM messages WHERE chat_id = ? ORDER BY update_id DESC LIMIT ?`,
+      )
+      .all(chatId, limit) as MessageView[];
+    return rows.reverse();
+  }
+
   maxUpdateId(): number {
     const row = this.db.prepare('SELECT MAX(update_id) AS m FROM messages').get() as {
       m: number | null;

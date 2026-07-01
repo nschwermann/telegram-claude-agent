@@ -11,12 +11,12 @@ const schema = z.object({
 export async function sendMessage(flags: Flags, ctx: Ctx) {
   const { text, replyTo } = schema.parse({ text: flags.text, replyTo: flags['reply-to'] });
   const parseMode = flags.html === true ? 'HTML' : flags.markdown === true ? 'MarkdownV2' : undefined;
-  const target = resolveTargetChat(ctx);
+  const target = resolveTargetChat(ctx, flags.to);
 
   // MUTE_SENDS: log to the audit trail but do not actually send.
   if (ctx.cfg.muteSends) {
-    ctx.repos.posts.insert({ type: 'reply', text, reasoning: 'MUTE_SENDS=true: suppressed' });
-    return { ok: true as const, muted: true as const };
+    ctx.repos.posts.insert({ type: 'reply', text, reasoning: 'MUTE_SENDS=true: suppressed', chat_id: target });
+    return { ok: true as const, muted: true as const, chat_id: target };
   }
 
   const sent = await withRetry(() =>
@@ -26,6 +26,6 @@ export async function sendMessage(flags: Flags, ctx: Ctx) {
     }),
   );
 
-  ctx.repos.posts.insert({ type: 'reply', text });
-  return { ok: true as const, message_id: sent.message_id, ts: sent.date };
+  ctx.repos.posts.insert({ type: 'reply', text, chat_id: target });
+  return { ok: true as const, message_id: sent.message_id, ts: sent.date, chat_id: target };
 }

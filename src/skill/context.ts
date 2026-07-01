@@ -30,10 +30,22 @@ export function errMsg(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/** The chat a send targets this run — fixed by the engine via TELEGRAM_TARGET_CHAT and
- *  validated against the allowlist. The model never chooses the destination. */
-export function resolveTargetChat(ctx: Ctx): number {
-  const target = ctx.cfg.targetChatId;
+/** The chat a send targets. Default = the originating chat (TELEGRAM_TARGET_CHAT). The model
+ *  may override with `--to group|dm|<id>` (e.g. Nathan asks from his DM to post to the FF
+ *  group). Always validated against the allowlist. */
+export function resolveTargetChat(ctx: Ctx, to?: string | boolean): number {
+  let target: number;
+  const toStr = typeof to === 'string' ? to.trim().toLowerCase() : '';
+  if (toStr === 'group') {
+    target = ctx.cfg.chatId;
+  } else if (toStr === 'dm') {
+    if (ctx.cfg.dmChatId === undefined) throw new Error('no DM chat configured (TELEGRAM_DM_CHAT)');
+    target = ctx.cfg.dmChatId;
+  } else if (toStr && Number.isFinite(Number(toStr))) {
+    target = Number(toStr);
+  } else {
+    target = ctx.cfg.targetChatId;
+  }
   if (!ctx.cfg.allowedChats.includes(target)) {
     throw new Error(
       `target chat ${target} is not in the allowlist [${ctx.cfg.allowedChats.join(', ')}]`,

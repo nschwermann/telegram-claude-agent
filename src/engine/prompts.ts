@@ -60,33 +60,42 @@ export function buildCapturePrompt(messages: BurstMessage[]): string {
 }
 
 /** Conversational reply prompt for the reactive path (greetings, @-mentions, replies).
- *  `isDm` = Nathan's private DM (fully open); otherwise the group privacy guardrail applies. */
+ *  `isDm` = Nathan's private DM (fully open); otherwise the group privacy guardrail applies.
+ *  `history` = recent turns of THIS conversation (oldest→newest), including Brokk's own. */
 export function buildReplyPrompt(
   sender: string,
   text: string,
   replyToMessageId: number,
   isDm = false,
+  history = '',
 ): string {
-  const lines = [
-    `A ${isDm ? 'direct message from Nathan' : 'message in the Futures Foundry group'}${sender ? ` (${sender})` : ''}:`,
+  const lines = [];
+  if (history) {
+    lines.push('Recent conversation in this chat (oldest to newest, for context):', history, '');
+  }
+  lines.push(
+    `The latest ${isDm ? 'direct message from Nathan' : 'message in the Futures Foundry group'}${sender ? ` (${sender})` : ''}, which you are replying to:`,
     `"""`,
     text,
     `"""`,
     '',
-    'Reply in character as Foreman Brokk, using the telegram skill:',
+    'Reply in character as Foreman Brokk, using the telegram skill. Use the conversation above so you remember what was already said (including your own earlier messages).',
     "- If greeted or asked who/what you are, introduce yourself briefly: the Foundry's foreman — you log the channel's decisions, action items, links and docs into the team's vault, help the team, and speak up when useful.",
     '- Otherwise respond to what they said.',
-    "- You may use the `google` skill to answer: `cal-agenda`/`cal-find` for calendar & invites (e.g. \"did you get my invite?\"), `mail-search` for email, `drive-resolve`/`drive-read` for a shared Drive doc/link. Answer from what you actually find.",
-  ];
+    "- You may use the `google` skill to answer: `cal-agenda`/`cal-find` for calendar & invites, `mail-search` for email, `drive-resolve`/`drive-read` for a shared Drive doc/link. Answer from what you actually find.",
+  );
   if (isDm) {
-    lines.push('- This is Nathan\'s private DM — you may be fully open with him about his own calendar/email/docs, and surface anything worth his attention.');
+    lines.push(
+      "- This is Nathan's private DM — be fully open with him about his own calendar/email/docs.",
+      '- CROSS-POSTING: your reply goes to THIS DM by default. If Nathan asks you to post/say something in the Futures Foundry group, you MUST use `send-message --to group` for that message. Do NOT claim you posted to the channel unless you actually called send-message --to group and it returned ok. If you only replied here in the DM, say so.',
+    );
   } else {
     lines.push(
       '- GROUP privacy: share ONLY the specific fact asked (e.g. "aye, your invite\'s on his calendar — Friday 2pm"). Never reveal Nathan\'s other events, emails, or unrelated docs. If answering honestly would expose private/non-FF detail, stay vague and offer to DM Nathan.',
     );
   }
   lines.push(
-    `- Send exactly ONE reply with send-message, reply-to ${replyToMessageId}. Keep it to 1–3 short sentences: warm, plainspoken, lightly playful. Do NOT send more than one message.`,
+    `- Send exactly ONE reply with send-message, reply-to ${replyToMessageId} (add \`--to group\` only if the reply is meant for the FF group). Keep it to 1–3 short sentences: warm, plainspoken, lightly playful. Do NOT send more than one message. State honestly where you sent it.`,
   );
   return lines.join('\n');
 }
