@@ -15,6 +15,8 @@ export interface RunClaudeOptions {
   /** Chat the skill's sends target this run (default: the primary FF group). Must be one
    *  of cfg.allowedChatIds. */
   targetChatId?: number;
+  /** Allow the google skill (Calendar/Gmail/Drive read) this run. DM-only for now. */
+  enableGoogle?: boolean;
 }
 
 export interface EngineResult {
@@ -47,7 +49,19 @@ function pluginDir(): string {
   return resolve(process.cwd(), 'plugin');
 }
 
+function googleCliPath(): string {
+  return resolve(process.cwd(), 'dist/skill/google.js');
+}
+
 export function buildArgs(cfg: AppConfig, opts: RunClaudeOptions): string[] {
+  // Tight allowlist: the telegram skill + its CLI (always). In -p mode anything not allowed
+  // is denied. The google skill (Calendar/Gmail/Drive) is added ONLY for runs that opt in
+  // (currently DM-only) — group answering stays gated pending a guardrail review.
+  const allowedTools = ['Skill(foundry-telegram:telegram)', `Bash(node ${skillCliPath()}:*)`];
+  if (opts.enableGoogle) {
+    allowedTools.push('Skill(foundry-telegram:google)', `Bash(node ${googleCliPath()}:*)`);
+  }
+
   const args = [
     '-p',
     opts.prompt,
@@ -57,12 +71,8 @@ export function buildArgs(cfg: AppConfig, opts: RunClaudeOptions): string[] {
     pluginDir(),
     '--permission-mode',
     'default',
-    // Tight allowlist: the telegram skill (namespaced plugin:skill) + exactly its CLI.
-    // In -p mode anything not allowed is denied (no prompts), so the engine's surface is
-    // just these.
     '--allowedTools',
-    'Skill(foundry-telegram:telegram)',
-    `Bash(node ${skillCliPath()}:*)`,
+    ...allowedTools,
     '--output-format',
     'json',
   ];
@@ -97,7 +107,11 @@ function buildEnv(cfg: AppConfig, targetChatId?: number): NodeJS.ProcessEnv {
   env.DOWNLOAD_DIR = cfg.downloadDir;
   env.MUTE_SENDS = String(cfg.muteSends);
   env.FOUNDRY_TG = skillCliPath();
+  env.FOUNDRY_GOOGLE = googleCliPath();
   env.LOG_LEVEL = cfg.logLevel;
+  // GOOGLE_* (client id/secret/refresh token) are already inherited via process.env from
+  // the listener's .env, so the google skill child can auth; it's only *usable* when the
+  // run opts into the google allowlist (DM-only for now).
 
   return env;
 }

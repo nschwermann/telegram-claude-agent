@@ -93,12 +93,17 @@ export function makeReactiveTrigger(deps: TriggerDeps) {
       { messageId: m.message_id, chatId: m.chat.id, from: senderName(m) },
       'reactive trigger; invoking engine',
     );
+    // Google (Calendar/Gmail/Drive read) is available in BOTH the group and the DM so Brokk
+    // can answer e.g. "did you get my invite?". The DM is fully open; the group reply carries
+    // a privacy guardrail (share only the exact FF fact, never leak Nathan's other data).
+    const isDm = m.chat.type === 'private';
     const result = await withTyping(deps.api, m.chat.id, () =>
       runClaude(deps.cfg, {
-        prompt: buildReplyPrompt(senderName(m), m.text ?? '', m.message_id),
+        prompt: buildReplyPrompt(senderName(m), m.text ?? '', m.message_id, isDm),
         systemPrompt: personaSystemPrompt(deps.botUsername),
         model: deps.cfg.claudeModelHeavy, // Sonnet 5 for substantive replies
         targetChatId: m.chat.id, // reply in the chat the message came from
+        enableGoogle: true,
       }),
     );
     deps.repos.checkpoint.setLastRunAt(Date.now());
