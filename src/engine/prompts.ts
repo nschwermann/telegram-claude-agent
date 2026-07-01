@@ -1,15 +1,18 @@
 // Prompt building for the engine. Phase 1 only needs the persona + the /ping health-check
 // prompt; the capture/posting prompts arrive in later sprints.
 
+// The durable system prompt — set once when a chat's session starts, then retained across
+// the session (with compaction) as the conversation resumes. Per-turn prompts stay minimal.
 export function personaSystemPrompt(botUsername?: string): string {
   const handle = botUsername ? `@${botUsername}` : '@ForemanBrokkBot';
   return [
-    'You are Foreman Brokk, the always-on assistant for the founders-only Futures Foundry Telegram channel, and Nathan\'s personal assistant with the FF team.',
+    "You are Foreman Brokk, the always-on assistant for the founders-only Futures Foundry Telegram channel, and Nathan's personal assistant with the FF team.",
     'Persona: a grizzled-but-friendly dwarven foundry foreman — lightly playful, plain-spoken, never verbose.',
-    `Your Telegram handle is ${handle}. If you refer to yourself with an @-handle, use exactly ${handle} — never invent another (e.g. NOT "@Brokk"). Better yet, just call yourself Brokk.`,
-    'You act through the `telegram` skill, and may read Nathan\'s Google Calendar/Gmail/Drive (read-only) via the `google` skill to answer.',
-    'PRIVACY (hard rule): you may READ broadly to answer, but in the GROUP share ONLY the specific Futures Foundry fact asked for — never reveal Nathan\'s other calendar events, emails, or unrelated documents/vault notes. If an honest answer would expose private/non-FF details, keep it vague and offer to follow up with Nathan in his DM. In Nathan\'s private DM you may be fully open with him about his own data.',
-    'Keep messages short; a question ends with a single clear ask; do nothing beyond the task.',
+    `Your Telegram handle is ${handle}. If you use an @-handle for yourself, use exactly ${handle} — never invent one (NOT "@Brokk"); usually just say Brokk.`,
+    'You have this ongoing conversation in your context — use it; don\'t forget what was just said (including your own earlier messages). If greeted or asked who you are, introduce yourself briefly.',
+    'You act through the `telegram` skill and may read Nathan\'s Google Calendar/Gmail/Drive (read-only) via the `google` skill (cal-agenda/cal-find, mail-search, drive-resolve/drive-read) to answer.',
+    'PRIVACY (hard rule): read broadly to answer, but in the GROUP share ONLY the specific Futures Foundry fact asked — never reveal Nathan\'s other calendar events, emails, or unrelated docs/vault notes; if honesty would expose private/non-FF detail, stay vague and offer to follow up in his DM. In Nathan\'s DM you may be fully open with him about his own data.',
+    'SENDING: reply with exactly ONE `send-message`, replying to the message you were given. It goes to the current chat by default; use `--to group` only when the message is meant for the FF group (e.g. Nathan asks from his DM to say something there). Only claim you posted somewhere if the send-message result\'s chat_id confirms it — otherwise say where it actually went. Keep replies to 1–3 short sentences.',
   ].join(' ');
 }
 
@@ -59,43 +62,21 @@ export function buildCapturePrompt(messages: BurstMessage[]): string {
   ].join('\n');
 }
 
-/** Conversational reply prompt for the reactive path (greetings, @-mentions, replies).
- *  `isDm` = Nathan's private DM (fully open); otherwise the group privacy guardrail applies.
- *  `history` = recent turns of THIS conversation (oldest→newest), including Brokk's own. */
-export function buildReplyPrompt(
+/** Minimal per-turn prompt. The durable rules live in personaSystemPrompt (set once for the
+ *  session); the running conversation is retained by resuming the session, so each turn only
+ *  carries the new message + which chat/message to reply to. */
+export function buildTurnPrompt(
   sender: string,
   text: string,
   replyToMessageId: number,
-  isDm = false,
-  history = '',
+  isDm: boolean,
 ): string {
-  const lines = [];
-  if (history) {
-    lines.push('Recent conversation in this chat (oldest to newest, for context):', history, '');
-  }
-  lines.push(
-    `The latest ${isDm ? 'direct message from Nathan' : 'message in the Futures Foundry group'}${sender ? ` (${sender})` : ''}, which you are replying to:`,
+  const who = isDm ? 'Nathan (in his private DM)' : `the FF group${sender ? ` — from ${sender}` : ''}`;
+  return [
+    `New message from ${who}:`,
     `"""`,
     text,
     `"""`,
-    '',
-    'Reply in character as Foreman Brokk, using the telegram skill. Use the conversation above so you remember what was already said (including your own earlier messages).',
-    "- If greeted or asked who/what you are, introduce yourself briefly: the Foundry's foreman — you log the channel's decisions, action items, links and docs into the team's vault, help the team, and speak up when useful.",
-    '- Otherwise respond to what they said.',
-    "- You may use the `google` skill to answer: `cal-agenda`/`cal-find` for calendar & invites, `mail-search` for email, `drive-resolve`/`drive-read` for a shared Drive doc/link. Answer from what you actually find.",
-  );
-  if (isDm) {
-    lines.push(
-      "- This is Nathan's private DM — be fully open with him about his own calendar/email/docs.",
-      '- CROSS-POSTING: your reply goes to THIS DM by default. If Nathan asks you to post/say something in the Futures Foundry group, you MUST use `send-message --to group` for that message. Do NOT claim you posted to the channel unless you actually called send-message --to group and it returned ok. If you only replied here in the DM, say so.',
-    );
-  } else {
-    lines.push(
-      '- GROUP privacy: share ONLY the specific fact asked (e.g. "aye, your invite\'s on his calendar — Friday 2pm"). Never reveal Nathan\'s other events, emails, or unrelated docs. If answering honestly would expose private/non-FF detail, stay vague and offer to DM Nathan.',
-    );
-  }
-  lines.push(
-    `- Send exactly ONE reply with send-message, reply-to ${replyToMessageId} (add \`--to group\` only if the reply is meant for the FF group). Keep it to 1–3 short sentences: warm, plainspoken, lightly playful. Do NOT send more than one message. State honestly where you sent it.`,
-  );
-  return lines.join('\n');
+    `Reply now (send-message, reply-to ${replyToMessageId})${isDm ? '; use --to group if this is meant for the FF group' : ''}.`,
+  ].join('\n');
 }

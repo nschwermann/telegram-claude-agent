@@ -17,6 +17,9 @@ export interface RunClaudeOptions {
   targetChatId?: number;
   /** Allow the google skill (Calendar/Gmail/Drive read) this run. DM-only for now. */
   enableGoogle?: boolean;
+  /** Resume an existing claude -p session (native conversation memory + compaction). When
+   *  set, don't also pass systemPrompt — the persona is already in the session. */
+  resumeSessionId?: string;
 }
 
 export interface EngineResult {
@@ -76,6 +79,9 @@ export function buildArgs(cfg: AppConfig, opts: RunClaudeOptions): string[] {
     '--output-format',
     'json',
   ];
+  if (opts.resumeSessionId) {
+    args.push('--resume', opts.resumeSessionId);
+  }
   if (opts.systemPrompt) {
     args.push('--append-system-prompt', opts.systemPrompt);
   }

@@ -88,4 +88,15 @@ CREATE TABLE review_items (
     // history (so Brokk's own replies are part of the context on the next turn).
     up: `ALTER TABLE posts ADD COLUMN chat_id INTEGER;`,
   },
+  {
+    version: 3,
+    name: 'chat-sessions',
+    // Per-chat claude -p session id, so reactive replies resume the conversation (native
+    // context + compaction) instead of re-sending the transcript each turn.
+    up: `CREATE TABLE chat_sessions (
+  chat_id     INTEGER PRIMARY KEY,
+  session_id  TEXT NOT NULL,
+  updated_at  INTEGER NOT NULL
+);`,
+  },
 ];
