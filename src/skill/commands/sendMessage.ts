@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { Ctx, Flags } from '../context.js';
+import { withRetry, type Ctx, type Flags } from '../context.js';
 
 const schema = z.object({
   text: z.string().min(1, '--text is required'),
@@ -18,10 +18,12 @@ export async function sendMessage(flags: Flags, ctx: Ctx) {
     return { ok: true as const, muted: true as const };
   }
 
-  const sent = await ctx.api.sendMessage(ctx.cfg.chatId, text, {
-    ...(replyTo ? { reply_parameters: { message_id: replyTo } } : {}),
-    ...(parseMode ? { parse_mode: parseMode } : {}),
-  });
+  const sent = await withRetry(() =>
+    ctx.api.sendMessage(ctx.cfg.chatId, text, {
+      ...(replyTo ? { reply_parameters: { message_id: replyTo } } : {}),
+      ...(parseMode ? { parse_mode: parseMode } : {}),
+    }),
+  );
 
   ctx.repos.posts.insert({ type: 'reply', text });
   return { ok: true as const, message_id: sent.message_id, ts: sent.date };

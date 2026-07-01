@@ -1,13 +1,13 @@
-// Phase-1 dev trigger: detect a `/ping` in the channel and drive the full engine path
-// (listener -> claude -p -> telegram skill -> channel reply). This is the smoke-test
-// hook; real capture/debounce logic replaces it in Sprint 2. Commands and mentions reach
-// the bot even in privacy mode, so /ping works before privacy is disabled.
-import type { Update } from 'grammy/types';
+// Reactive path: decide whether an incoming message warrants a reply, then drive
+// claude -p -> telegram skill -> channel. Updates arriving here are already scoped to the
+// configured group by the loop. The engine has no file-read tools, so replies can draw on
+// channel context + persona only — never vault content (that gated path is Sprint 2.6).
+import type { Message, Update } from 'grammy/types';
 import type { AppConfig } from '../config.js';
 import type { Repos } from '../db/repos/index.js';
 import { runClaude } from '../engine/runClaude.js';
 import type { RateLimiter } from '../engine/rateLimit.js';
-import { buildPingPrompt, PERSONA_SYSTEM_PROMPT } from '../engine/prompts.js';
+import { buildReplyPrompt, PERSONA_SYSTEM_PROMPT } from '../engine/prompts.js';
 import { childLogger } from '../logger.js';
 
 const log = childLogger('trigger');
@@ -16,40 +16,71 @@ export interface TriggerDeps {
   cfg: AppConfig;
   repos: Repos;
   rateLimiter: RateLimiter;
+  botId?: number;
   botUsername?: string;
 }
 
-function isPingCommand(update: Update, botUsername?: string): boolean {
-  const text = update.message?.text?.trim();
-  if (!text) return false;
-  const first = text.split(/\s+/)[0]?.toLowerCase();
-  if (!first) return false;
-  return first === '/ping' || (botUsername ? first === `/ping@${botUsername.toLowerCase()}` : false);
+const GREETING = /(^|\b)(hi|hii+|hey|hey there|hello|helo|yo|gm|good morning|good day|morning|howdy|greetings|sup)(\b|$|!|,|\.)/i;
+
+/** Cheap heuristic pre-filter: is this message addressed to Brokk / worth a reply? */
+function shouldRespond(update: Update, deps: TriggerDeps): boolean {
+  const m = update.message;
+  if (!m?.text) return false;
+  // Never react to other bots or our own messages (avoids loops).
+  if (m.from?.is_bot || (deps.botId !== undefined && m.from?.id === deps.botId)) return false;
+
+  const text = m.text;
+  const lower = text.toLowerCase();
+  const uname = deps.botUsername?.toLowerCase();
+
+  // Direct reply to one of the bot's messages.
+  if (deps.botId !== undefined && m.reply_to_message?.from?.id === deps.botId) return true;
+  // @-mention or name.
+  if (uname && lower.includes(`@${uname}`)) return true;
+  if (lower.includes('brokk')) return true;
+  // Slash commands.
+  const first = lower.split(/\s+/)[0] ?? '';
+  if (first === '/ping' || first === '/start' || (uname && first === `/ping@${uname}`)) return true;
+  // Greetings — only short/room greetings, so we don't butt into human conversations.
+  if (GREETING.test(text) && text.trim().split(/\s+/).length <= 6) return true;
+
+  return false;
 }
 
-/** Build the onUpdates handler for runLoop. */
-export function makePingTrigger(deps: TriggerDeps) {
-  return async function onUpdates(updates: Update[]): Promise<void> {
-    const ping = updates.find((u) => isPingCommand(u, deps.botUsername));
-    if (!ping?.message) return;
+function senderName(m: Message): string {
+  return m.from?.username
+    ? `@${m.from.username}`
+    : [m.from?.first_name, m.from?.last_name].filter(Boolean).join(' ');
+}
 
+/** Build the onUpdates handler for runLoop. Responds to at most one message per batch. */
+export function makeReactiveTrigger(deps: TriggerDeps) {
+  return async function onUpdates(updates: Update[]): Promise<void> {
+    const target = updates.filter((u) => shouldRespond(u, deps)).at(-1);
+    const m = target?.message;
+    if (!m) return;
+
+    if (deps.cfg.mute) {
+      log.info({ messageId: m.message_id }, 'MUTE on; skipping reactive reply');
+      return;
+    }
     if (!deps.rateLimiter.tryAcquire()) {
-      log.warn({ perHour: deps.cfg.claudeCallsPerHour }, 'rate-capped; skipping /ping');
+      log.warn({ perHour: deps.cfg.claudeCallsPerHour }, 'rate-capped; skipping reply');
       return;
     }
 
-    log.info({ messageId: ping.message.message_id }, '/ping received; invoking engine');
+    log.info({ messageId: m.message_id, from: senderName(m) }, 'reactive trigger; invoking engine');
     const result = await runClaude(deps.cfg, {
-      prompt: buildPingPrompt(ping.message.message_id),
+      prompt: buildReplyPrompt(senderName(m), m.text ?? '', m.message_id),
       systemPrompt: PERSONA_SYSTEM_PROMPT,
       model: deps.cfg.claudeModelTriage,
     });
     deps.repos.checkpoint.setLastRunAt(Date.now());
 
     if (result.ok) {
-      log.info({ costUsd: result.costUsd, text: result.text?.slice(0, 200) }, 'engine run ok');
+      log.info({ costUsd: result.costUsd, text: result.text?.slice(0, 200) }, 'engine reply ok');
     } else {
-      log.error({ error: result.error }, 'engine run failed');
+      log.error({ error: result.error }, 'engine reply failed');
     }
   };
 }

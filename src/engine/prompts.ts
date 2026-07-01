@@ -18,3 +18,19 @@ export function buildPingPrompt(replyToMessageId: number): string {
     'Do nothing else. Do not read or mention any vault files.',
   ].join('\n');
 }
+
+/** Conversational reply prompt for the reactive path (greetings, @-mentions, replies). */
+export function buildReplyPrompt(sender: string, text: string, replyToMessageId: number): string {
+  return [
+    `A member of the Futures Foundry channel${sender ? ` (${sender})` : ''} just said:`,
+    `"""`,
+    text,
+    `"""`,
+    '',
+    'Reply in character as Foreman Brokk, using the telegram skill:',
+    '- If they greet you, or ask who/what you are, introduce yourself briefly: you are the Foundry\'s foreman — you quietly log the channel\'s decisions, action items, links and docs into the team\'s knowledge vault, and speak up when you have something useful. Note they can @-mention you anytime.',
+    '- Otherwise, respond naturally and briefly to what they said.',
+    `- Send exactly ONE reply with send-message, reply-to ${replyToMessageId}. Keep it to 1–3 short sentences: warm, plainspoken, lightly playful.`,
+    'You may call get-new-messages for recent context. Do NOT read files or share anything beyond your own role. Do not send more than one message.',
+  ].join('\n');
+}

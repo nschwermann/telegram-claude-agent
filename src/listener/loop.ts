@@ -71,11 +71,17 @@ export async function runLoop(deps: LoopDeps): Promise<void> {
     offset = Math.max(...updates.map((u) => u.update_id)) + 1;
     log.debug({ count: updates.length, offset }, 'ingested batch');
 
+    // Reactive triggers fire ONLY for the configured group. Anyone can add the bot to
+    // another group; scoping here prevents a stranger's /ping (or future @-mention) from
+    // spawning claude -p on this machine. Capture storage is already chat-scoped above.
     if (deps.onUpdates) {
-      try {
-        await deps.onUpdates(updates);
-      } catch (err) {
-        log.error({ err: errMsg(err) }, 'onUpdates handler failed (non-fatal)');
+      const inChat = updates.filter((u) => u.message?.chat.id === chatId);
+      if (inChat.length > 0) {
+        try {
+          await deps.onUpdates(inChat);
+        } catch (err) {
+          log.error({ err: errMsg(err) }, 'onUpdates handler failed (non-fatal)');
+        }
       }
     }
   }

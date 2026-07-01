@@ -54,10 +54,11 @@ export function buildArgs(cfg: AppConfig, opts: RunClaudeOptions): string[] {
     pluginDir(),
     '--permission-mode',
     'default',
-    // Tight allowlist: the telegram skill + exactly its CLI. In -p mode anything not
-    // allowed is denied (no prompts), so the engine's surface is just these.
+    // Tight allowlist: the telegram skill (namespaced plugin:skill) + exactly its CLI.
+    // In -p mode anything not allowed is denied (no prompts), so the engine's surface is
+    // just these.
     '--allowedTools',
-    'Skill(telegram)',
+    'Skill(foundry-telegram:telegram)',
     `Bash(node ${skillCliPath()}:*)`,
     '--output-format',
     'json',

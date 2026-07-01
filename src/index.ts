@@ -7,7 +7,7 @@ import { makeRepos } from './db/repos/index.js';
 import { RateLimiter } from './engine/rateLimit.js';
 import { runLoop } from './listener/loop.js';
 import { createShutdownController } from './listener/shutdown.js';
-import { makePingTrigger } from './listener/trigger.js';
+import { makeReactiveTrigger } from './listener/trigger.js';
 import { childLogger } from './logger.js';
 import { makeApi } from './telegram/client.js';
 
@@ -34,9 +34,11 @@ async function main(): Promise<void> {
   const repos = makeRepos(db);
   const api = makeApi(cfg.telegramBotToken);
 
+  let botId: number | undefined;
   let botUsername: string | undefined;
   try {
     const me = await api.getMe();
+    botId = me.id;
     botUsername = me.username;
     log.info(
       { bot: me.username, id: me.id, shadowMode: cfg.shadowMode, mute: cfg.mute },
@@ -52,7 +54,7 @@ async function main(): Promise<void> {
   }
 
   const rateLimiter = new RateLimiter(cfg.claudeCallsPerHour);
-  const onUpdates = makePingTrigger({ cfg, repos, rateLimiter, botUsername });
+  const onUpdates = makeReactiveTrigger({ cfg, repos, rateLimiter, botId, botUsername });
 
   try {
     await runLoop({
