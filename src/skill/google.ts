@@ -52,27 +52,61 @@ function fileIdFromUrl(url: string): string | null {
   return /\/d\/([\w-]+)/.exec(url)?.[1] ?? /[?&]id=([\w-]+)/.exec(url)?.[1] ?? null;
 }
 
+type CalendarApi = Awaited<ReturnType<typeof calendarClient>>;
+
+/** All calendars in the user's list (routines, timeblocks, normal, shared, etc.). */
+async function listCalendars(calendar: CalendarApi): Promise<{ id: string; summary: string }[]> {
+  const res = await calendar.calendarList.list({ maxResults: 250 });
+  return (res.data.items ?? [])
+    .filter((c): c is typeof c & { id: string } => Boolean(c.id))
+    .map((c) => ({ id: c.id, summary: c.summary ?? c.id }));
+}
+
+/** Query one calendar for a window; never throws (a single bad calendar shouldn't sink all). */
+async function eventsIn(
+  calendar: CalendarApi,
+  calId: string,
+  calName: string,
+  timeMin: string,
+  timeMax: string,
+  q?: string,
+) {
+  try {
+    const res = await calendar.events.list({
+      calendarId: calId,
+      ...(q ? { q } : {}),
+      timeMin,
+      timeMax,
+      singleEvents: true,
+      orderBy: 'startTime',
+      maxResults: 50,
+    });
+    return (res.data.items ?? []).map((e) => ({
+      calendar: calName,
+      id: e.id,
+      summary: e.summary,
+      start: e.start?.dateTime ?? e.start?.date,
+      end: e.end?.dateTime ?? e.end?.date,
+      organizer: e.organizer?.email,
+      attendees: (e.attendees ?? []).map((a) => a.email),
+      myStatus: e.attendees?.find((a) => a.self)?.responseStatus,
+    }));
+  } catch {
+    return [];
+  }
+}
+
 async function calAgenda(flags: Flags, auth: OAuth2Client) {
   const calendar = await calendarClient(auth);
   const days = num(flags.days, 7);
   const now = new Date();
-  const res = await calendar.events.list({
-    calendarId: 'primary',
-    timeMin: now.toISOString(),
-    timeMax: new Date(now.getTime() + days * 86_400_000).toISOString(),
-    singleEvents: true,
-    orderBy: 'startTime',
-    maxResults: 25,
-  });
-  const events = (res.data.items ?? []).map((e) => ({
-    id: e.id,
-    summary: e.summary,
-    start: e.start?.dateTime ?? e.start?.date,
-    end: e.end?.dateTime ?? e.end?.date,
-    attendees: (e.attendees ?? []).map((a) => a.email),
-    myStatus: e.attendees?.find((a) => a.self)?.responseStatus,
-  }));
-  return { count: events.length, events };
+  const timeMin = now.toISOString();
+  const timeMax = new Date(now.getTime() + days * 86_400_000).toISOString();
+
+  const cals = await listCalendars(calendar);
+  const perCal = await Promise.all(cals.map((c) => eventsIn(calendar, c.id, c.summary, timeMin, timeMax)));
+  const events = perCal.flat().sort((a, b) => String(a.start).localeCompare(String(b.start)));
+  return { count: events.length, calendars: cals.map((c) => c.summary), events };
 }
 
 async function calFind(flags: Flags, auth: OAuth2Client) {
@@ -80,24 +114,13 @@ async function calFind(flags: Flags, auth: OAuth2Client) {
   const q = str(flags.q);
   const days = num(flags.days, 60);
   const now = new Date();
-  const res = await calendar.events.list({
-    calendarId: 'primary',
-    q,
-    timeMin: new Date(now.getTime() - days * 86_400_000).toISOString(),
-    timeMax: new Date(now.getTime() + days * 86_400_000).toISOString(),
-    singleEvents: true,
-    orderBy: 'startTime',
-    maxResults: 25,
-  });
-  const events = (res.data.items ?? []).map((e) => ({
-    id: e.id,
-    summary: e.summary,
-    start: e.start?.dateTime ?? e.start?.date,
-    end: e.end?.dateTime ?? e.end?.date,
-    organizer: e.organizer?.email,
-    myStatus: e.attendees?.find((a) => a.self)?.responseStatus,
-  }));
-  return { count: events.length, events };
+  const timeMin = new Date(now.getTime() - days * 86_400_000).toISOString();
+  const timeMax = new Date(now.getTime() + days * 86_400_000).toISOString();
+
+  const cals = await listCalendars(calendar);
+  const perCal = await Promise.all(cals.map((c) => eventsIn(calendar, c.id, c.summary, timeMin, timeMax, q)));
+  const events = perCal.flat().sort((a, b) => String(a.start).localeCompare(String(b.start)));
+  return { count: events.length, calendars: cals.map((c) => c.summary), events };
 }
 
 async function mailSearch(flags: Flags, auth: OAuth2Client) {
