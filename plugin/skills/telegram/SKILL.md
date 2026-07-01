@@ -29,6 +29,16 @@ node ~/Workspace/foundry-bot/dist/skill/cli.js get-new-messages --since 0 --limi
 - `--since <update_id>` (default 0): return messages with update_id greater than this.
 - `--limit <n>` (default 100, max 100).
 - Output: `{ "messages": [...], "count": N, "max_update_id": M }`. Pass `max_update_id` back as the next `--since`.
+- Messages with a file carry an `attachments: [{file_id, file_name, mime}]` array — read those with `read-file`.
+
+### read-file
+Download a file shared in Telegram and extract its text (PDF, DOCX/DOC/RTF/ODT/HTML, and text files).
+```
+node ~/Workspace/foundry-bot/dist/skill/cli.js read-file --file-id <file_id> --name "Brief.docx" --mime "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+```
+- `--file-id <id>` (required). Pass `--name` and `--mime` from the message's attachment metadata so the right extractor is used.
+- Output on success: `{ "ok": true, "name": "...", "mime": "...", "bytes": N, "text": "<extracted text>" }`.
+- On failure: `{ "ok": false, "reason": "oversize" | "not_found" | "extract_failed", ... }` (e.g. unsupported type like .pptx or images).
 
 ### send-message
 Send a message. By default it goes to the CURRENT chat (where the request came from). To send

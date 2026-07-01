@@ -16,6 +16,9 @@ export interface MessageRow {
 /** Shape returned to the engine (the skill's get-new-messages) — no raw blob. */
 export type MessageView = Omit<MessageRow, 'raw'>;
 
+/** Same, but keeps `raw` so the caller can extract attachment metadata. */
+export type MessageWithRaw = MessageView & { raw: string | null };
+
 export class MessagesRepo {
   constructor(private readonly db: DB) {}
 
@@ -42,6 +45,20 @@ export class MessagesRepo {
           LIMIT ?`,
       )
       .all(sinceUpdateId, limit) as MessageView[];
+  }
+
+  /** Like getSince but includes `raw`, so the engine surface can pull out attachment
+   *  (document/photo) metadata. */
+  getSinceWithRaw(sinceUpdateId: number, limit = 100): MessageWithRaw[] {
+    return this.db
+      .prepare(
+        `SELECT update_id, message_id, chat_id, from_user, from_id, ts, text, reply_to, entities, raw
+           FROM messages
+          WHERE update_id > ?
+          ORDER BY update_id ASC
+          LIMIT ?`,
+      )
+      .all(sinceUpdateId, limit) as MessageWithRaw[];
   }
 
   /** Recent incoming messages for one chat (for conversation history), oldest→newest. */

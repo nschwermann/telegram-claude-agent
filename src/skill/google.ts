@@ -5,7 +5,11 @@ import 'dotenv/config';
 // refresh token (read-only scopes). Each command loads ONLY the Google API it needs (lazy
 // dynamic import), so a calendar query never pulls in the gmail/drive libraries. READ is
 // broad; what reaches the GROUP is gated by F10 + the no-personal-data-leak rule.
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { OAuth2Client } from 'google-auth-library';
+import { extractText } from '../documents/extract.js';
 import {
   authorizedOAuthClient,
   calendarClient,
@@ -193,13 +197,20 @@ async function driveRead(flags: Flags, auth: OAuth2Client) {
     );
     return { ok: true as const, name, mimeType: mime, text: asText(r.data) };
   }
-  return {
-    ok: false as const,
-    reason: 'unsupported' as const,
-    name,
-    mimeType: mime,
-    note: 'binary type (e.g. PDF/DOCX) — extraction not implemented yet; download separately',
-  };
+
+  // Binary (PDF / DOCX / etc.): download the bytes and extract text via system tools.
+  const bin = await drive.files.get(
+    { fileId: id, alt: 'media', supportsAllDrives: true },
+    { responseType: 'arraybuffer' },
+  );
+  const buf = Buffer.from(bin.data as unknown as ArrayBuffer);
+  const local = join(mkdtempSync(join(tmpdir(), 'foundry-drive-')), name || id);
+  writeFileSync(local, buf);
+  const ex = await extractText(local, mime, name);
+  if (!ex.ok) {
+    return { ok: false as const, reason: 'extract_failed' as const, name, mimeType: mime, detail: ex.reason };
+  }
+  return { ok: true as const, name, mimeType: mime, bytes: buf.length, text: ex.text };
 }
 
 async function dispatch(command: string | undefined, flags: Flags, auth: OAuth2Client): Promise<unknown> {

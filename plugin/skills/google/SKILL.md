@@ -31,8 +31,9 @@ Search Gmail (standard query syntax, e.g. `from:alex newer_than:7d`). Output:
 Resolve a Drive link to `{ok,id,name,mimeType,size}`.
 
 ### drive-read --id <fileId>
-Read a doc's text. Google Docs → text, Sheets → CSV, text/* → raw. Output:
-`{ok:true,name,mimeType,text}` or `{ok:false,reason,...}` (binary types like PDF/DOCX not yet supported).
+Read a doc's text. Google Docs → text, Sheets → CSV, text/* → raw, and **PDF / DOCX/DOC/RTF/ODT**
+are downloaded and extracted. Output: `{ok:true,name,mimeType,text}` or
+`{ok:false,reason,...}` (e.g. `extract_failed` for unsupported types like .pptx or images).
 
 ## Guardrails
 - Answer only what was asked; don't enumerate unrelated events/emails/files, especially in the group.

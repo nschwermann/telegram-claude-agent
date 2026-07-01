@@ -44,16 +44,35 @@ async function withTyping<T>(api: Api, chatId: number, fn: () => Promise<T>): Pr
 const GREETING = /(^|\b)(hi|hii+|hey|hey there|hello|helo|yo|gm|good morning|good day|morning|howdy|greetings|sup)(\b|$|!|,|\.)/i;
 
 /** Cheap heuristic pre-filter: is this message addressed to Brokk / worth a reply? */
+function hasAttachment(m: Message): boolean {
+  return Boolean(m.document || (Array.isArray(m.photo) && m.photo.length > 0));
+}
+
+/** Attachments on a message, as the engine needs them (file_id + name + mime). */
+function attachmentsOf(m: Message): { fileId: string; fileName: string | null; mime: string | null }[] {
+  const out: { fileId: string; fileName: string | null; mime: string | null }[] = [];
+  if (m.document) {
+    out.push({ fileId: m.document.file_id, fileName: m.document.file_name ?? null, mime: m.document.mime_type ?? null });
+  }
+  if (Array.isArray(m.photo) && m.photo.length > 0) {
+    out.push({ fileId: m.photo[m.photo.length - 1]!.file_id, fileName: 'photo.jpg', mime: 'image/jpeg' });
+  }
+  return out;
+}
+
 function shouldRespond(update: Update, deps: TriggerDeps): boolean {
   const m = update.message;
-  if (!m?.text) return false;
+  if (!m) return false;
   // Never react to other bots or our own messages (avoids loops).
   if (m.from?.is_bot || (deps.botId !== undefined && m.from?.id === deps.botId)) return false;
+
+  // Document/photo messages carry their text in `caption`, not `text`.
+  const text = m.text ?? m.caption ?? '';
+  if (!text && !hasAttachment(m)) return false; // nothing to act on (service messages etc.)
 
   // In a private DM, every message is addressed to the bot — always respond.
   if (m.chat.type === 'private') return true;
 
-  const text = m.text;
   const lower = text.toLowerCase();
   const uname = deps.botUsername?.toLowerCase();
 
@@ -104,10 +123,12 @@ export function makeReactiveTrigger(deps: TriggerDeps) {
     const resumeId =
       prior && Date.now() - prior.updated_at < SESSION_TTL_MS ? prior.session_id : undefined;
 
+    const msgText = m.text ?? m.caption ?? '';
+    const attachments = attachmentsOf(m);
     const run = (resume?: string): Promise<EngineResult> =>
       withTyping(deps.api, chatId, () =>
         runClaude(deps.cfg, {
-          prompt: buildTurnPrompt(senderName(m), m.text ?? '', m.message_id, isDm),
+          prompt: buildTurnPrompt(senderName(m), msgText, m.message_id, isDm, attachments),
           // Persona only on a fresh session; on resume it's already in the session history.
           systemPrompt: resume ? undefined : personaSystemPrompt(deps.botUsername),
           model: deps.cfg.claudeModelHeavy, // Sonnet 5 for substantive replies

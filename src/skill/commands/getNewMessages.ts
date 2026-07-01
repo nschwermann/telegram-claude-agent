@@ -6,21 +6,50 @@ const schema = z.object({
   limit: z.coerce.number().int().positive().max(100).default(100),
 });
 
+interface Attachment {
+  file_id: string;
+  file_name: string | null;
+  mime: string | null;
+}
+
+/** Pull document/photo attachment metadata out of the stored raw update. */
+function attachmentsFromRaw(raw: string | null): Attachment[] {
+  if (!raw) return [];
+  try {
+    const msg = (JSON.parse(raw) as { message?: Record<string, unknown> }).message ?? {};
+    const out: Attachment[] = [];
+    const doc = msg.document as { file_id: string; file_name?: string; mime_type?: string } | undefined;
+    if (doc?.file_id) out.push({ file_id: doc.file_id, file_name: doc.file_name ?? null, mime: doc.mime_type ?? null });
+    const photo = msg.photo as { file_id: string }[] | undefined;
+    if (Array.isArray(photo) && photo.length > 0) {
+      out.push({ file_id: photo[photo.length - 1]!.file_id, file_name: 'photo.jpg', mime: 'image/jpeg' });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 /** Read new messages from the SQLite cache the listener populates. NEVER calls
- *  getUpdates — that would fight the listener for the long-poll offset. */
+ *  getUpdates — that would fight the listener for the long-poll offset. Includes any file
+ *  attachments (use read-file --file-id to read them). */
 export async function getNewMessages(flags: Flags, ctx: Ctx) {
   const { since, limit } = schema.parse({ since: flags.since, limit: flags.limit });
 
-  const rows = ctx.repos.messages.getSince(since, limit);
-  const messages = rows.map((m) => ({
-    update_id: m.update_id,
-    message_id: m.message_id,
-    from: m.from_user,
-    ts: m.ts,
-    text: m.text,
-    reply_to: m.reply_to,
-    entities: m.entities ? (JSON.parse(m.entities) as unknown) : null,
-  }));
+  const rows = ctx.repos.messages.getSinceWithRaw(since, limit);
+  const messages = rows.map((m) => {
+    const attachments = attachmentsFromRaw(m.raw);
+    return {
+      update_id: m.update_id,
+      message_id: m.message_id,
+      from: m.from_user,
+      ts: m.ts,
+      text: m.text,
+      reply_to: m.reply_to,
+      entities: m.entities ? (JSON.parse(m.entities) as unknown) : null,
+      ...(attachments.length > 0 ? { attachments } : {}),
+    };
+  });
 
   const lastRow = rows.at(-1);
   return {

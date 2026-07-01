@@ -65,18 +65,33 @@ export function buildCapturePrompt(messages: BurstMessage[]): string {
 /** Minimal per-turn prompt. The durable rules live in personaSystemPrompt (set once for the
  *  session); the running conversation is retained by resuming the session, so each turn only
  *  carries the new message + which chat/message to reply to. */
+export interface TurnAttachment {
+  fileId: string;
+  fileName: string | null;
+  mime: string | null;
+}
+
 export function buildTurnPrompt(
   sender: string,
   text: string,
   replyToMessageId: number,
   isDm: boolean,
+  attachments: TurnAttachment[] = [],
 ): string {
   const who = isDm ? 'Nathan (in his private DM)' : `the FF group${sender ? ` — from ${sender}` : ''}`;
-  return [
-    `New message from ${who}:`,
-    `"""`,
-    text,
-    `"""`,
+  const lines = [`New message from ${who}:`, `"""`, text || '(no text)', `"""`];
+  if (attachments.length > 0) {
+    lines.push(
+      `Attached file(s) — read each with the telegram skill's read-file:`,
+      ...attachments.map(
+        (a) =>
+          `  read-file --file-id ${a.fileId}${a.fileName ? ` --name "${a.fileName}"` : ''}${a.mime ? ` --mime "${a.mime}"` : ''}`,
+      ),
+      '(Other recent files from this burst may show under get-new-messages as attachments — read those too if relevant.)',
+    );
+  }
+  lines.push(
     `Reply now (send-message, reply-to ${replyToMessageId})${isDm ? '; use --to group if this is meant for the FF group' : ''}.`,
-  ].join('\n');
+  );
+  return lines.join('\n');
 }

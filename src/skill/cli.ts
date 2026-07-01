@@ -5,13 +5,20 @@
 import { childLogger } from '../logger.js';
 import { downloadFile } from './commands/downloadFile.js';
 import { getNewMessages } from './commands/getNewMessages.js';
+import { readFile } from './commands/readFile.js';
 import { sendAnimation } from './commands/sendAnimation.js';
 import { sendMessage } from './commands/sendMessage.js';
 import { errMsg, makeCtx, type Ctx, type Flags } from './context.js';
 
 const log = childLogger('skill');
 
-const COMMANDS = ['get-new-messages', 'download-file', 'send-message', 'send-animation'] as const;
+const COMMANDS = [
+  'get-new-messages',
+  'read-file',
+  'download-file',
+  'send-message',
+  'send-animation',
+] as const;
 
 function parseFlags(argv: string[]): Flags {
   const flags: Flags = {};
@@ -34,6 +41,8 @@ async function dispatch(command: string | undefined, flags: Flags, ctx: Ctx): Pr
   switch (command) {
     case 'get-new-messages':
       return getNewMessages(flags, ctx);
+    case 'read-file':
+      return readFile(flags, ctx);
     case 'download-file':
       return downloadFile(flags, ctx);
     case 'send-message':
