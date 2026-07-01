@@ -6,42 +6,45 @@
 >
 > Sprints map 1:1 to the brain PRD §9 build phases. **Sprint 1 = Phase 0 + Phase 1.**
 
-## Sprint 1 — Foundation (PRD Phase 0 + Phase 1) ← start here
+## Sprint 1 — Foundation (PRD Phase 0 + Phase 1) ✅ DONE (2026-06-30)
 
 **Goal:** a running, always-on listener that can long-poll the channel, hold a durable checkpoint, and
-hand a scoped prompt to `claude -p` via a working Telegram MCP server. No capture/posting logic yet.
+hand a scoped prompt to `claude -p`. No capture/posting logic. **Shipped** (+ a bonus reactive chat
+path, see below).
 
-Phase 0 — setup & access (mostly Nathan; see `PROJECT_BRIEF.md` blockers):
-- [ ] Bot created via @BotFather; `TELEGRAM_BOT_TOKEN` obtained; handle claimed.
-- [ ] Bot added to FF group; privacy mode disabled (or admin); re-added; `TELEGRAM_CHAT_ID` captured.
-- [ ] `claude -p "hello"` verified working headless on the host (subscription).
-- [ ] `.env` + config schema (chat id, `CLAUDE_AUTH_MODE`, thresholds, caps, shadow + mute flags);
-      commit `.env.example` placeholders.
+Phase 0 — setup & access:
+- [x] Bot created via @BotFather (`@ForemanBrokkBot`); token obtained; avatar (`assets/avatar.png`) + About/Description (`assets/bot-copy.md`) set.
+- [x] Bot added to FF group; `TELEGRAM_CHAT_ID` captured (`<GROUP_CHAT_ID>`, group "Futures Foundry LLC"); group-adds disabled in BotFather. Privacy mode: still ON — disable/admin for full passive capture in Sprint 2.
+- [x] `claude -p` verified working headless on subscription (via muted engine dry run).
+- [x] `.env` + zod config schema; `.env.example` committed.
 
-Phase 1 — Telegram MCP server + listener skeleton:
-- [ ] Scaffold the TS/Node project (grammY, better-sqlite3, `@modelcontextprotocol/sdk`, tsconfig, lint).
-- [ ] **Telegram MCP server:** `get_new_messages`, `download_file`, `send_message` (+ `send_animation`).
-- [ ] Thin always-on listener: persistent `getUpdates` long-poll loop with persisted checkpoint + dedup.
-- [ ] Wire the `claude -p` invocation path (scoped prompt, working dir = vault, Telegram MCP attached);
-      swappable auth via `CLAUDE_AUTH_MODE`.
-- [ ] Keep-alive via `launchd` (or `pm2`).
+Phase 1 — listener skeleton + engine wiring:
+- [x] TS/Node project scaffolded (grammY, better-sqlite3, zod, pino, tsconfig, eslint).
+- [x] **Telegram capability = a Claude Code *skill*** (`foundry-tg` CLI + `plugin/`), NOT an MCP server (ADR-004): `get-new-messages`, `download-file`, `send-message`, `send-animation`.
+- [x] Thin always-on listener: `getUpdates` long-poll with durable SQLite checkpoint + dedup.
+- [x] `claude -p` wrapper (Haiku triage, swappable auth, per-hour cap, tight allowlist, cost guardrail).
+- [x] Keep-alive via `launchd` (`ops/install-launchd.sh`).
+- [x] **Bonus (early slice of 2.5):** reactive chat path — Brokk replies to greetings / @-mentions / replies, scoped to the FF group. Live-tested.
 
-## Sprint 2 — Capture in shadow mode (PRD Phase 2 + 2.5 + 2.6)
+## Sprint 2 — Capture in shadow mode (PRD Phase 2 + 2.5 + 2.6) ← IN PROGRESS
 
 **Goal:** the bot silently captures channel knowledge to the vault and responds to @-mentions, with the
 source boundary enforced — but posts nothing proactively.
 
-- [ ] Debounce-on-lull trigger (idle timer + max-wait cap) → process burst as one chunk.
-- [ ] Haiku pre-filter gates escalation before any larger-model call.
-- [ ] Engine classification (decision / action / doc / insight / question).
-- [ ] Vault writers: Foreman's Log note, action-item `#task` notes, decision appends to project notes.
-- [ ] Foreman's Log + "For Nathan" review queue + `_Index` roll-up.
-- [ ] **(2.5) On-demand @-mention:** reactive path → immediate scoped run → reply in-thread; `/digest`,
-      `/mute`, `/capture` commands (allowed in shadow mode — direct request).
-- [ ] **(2.6) Source-boundary enforcement (must land before any posting):** allowed-source resolver
-      (path / `studio` / `ff_share`); pass engine only in-scope notes when composing; confidential-
-      callout redaction; record source notes in the post audit log.
-- [ ] Run in shadow mode; verify capture quality on real traffic.
+Built + unit-tested on branch `sprint-2-capture` (NOT wired into the live listener yet — enabling it
+writes real notes into the vault, so it awaits Nathan's review):
+- [x] **(2.6) Source-boundary resolver** (`src/vault/sourceBoundary.ts`): native (path / `studio`) + adjacent (`ff_share`), deny-by-default, confidential-callout redaction. 13 tests. **Must gate any posting.**
+- [x] Vault writers (`src/vault/writer.ts`): Foreman's Log daily note + sections, action-item `#task` notes, append-or-create / never-overwrite. 8 tests.
+- [x] Debounce-on-lull trigger (`src/listener/debounce.ts`): idle + max-wait + msg-cap. 8 tests.
+- [x] Engine classification (`src/capture/classify.ts`): engine returns JSON only; defensive parse. Vault-write orchestration (`src/capture/writeCapture.ts`) + shadow-mode pipeline (`src/capture/pipeline.ts`). 7 tests.
+
+Still to do before capture goes live:
+- [ ] **Wire** the debouncer + capture pipeline into the listener loop (feed group messages → debounce → classify → write), gated by `SHADOW_MODE`.
+- [ ] Disable Telegram privacy mode (or make admin) so the bot sees all messages for passive capture.
+- [ ] Nathan reviews capture quality + vault-write locations on real traffic before flipping on.
+- [ ] `_Index` roll-up of the review queue; decision appends routed to the right canonical note.
+- [ ] Slash commands `/digest`, `/mute`, `/capture`.
+- [ ] Wire the source-boundary resolver into the (future) posting path + record source notes in the `posts` audit log.
 
 ## Sprint 3 — Document analysis (PRD Phase 3)
 
