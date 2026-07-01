@@ -54,7 +54,7 @@ const appSchema = z.object({
   claudeBin: z.string().default('~/.local/bin/claude'),
   claudeModelTriage: z.string().default('haiku'),
   claudeModelHeavy: z.string().default('sonnet'),
-  claudeTimeoutMs: z.coerce.number().int().positive().default(120_000),
+  claudeTimeoutMs: z.coerce.number().int().positive().default(300_000),
   claudeCallsPerHour: z.coerce.number().int().positive().default(20),
   claudeMaxBudgetUsd: z.coerce.number().positive().optional(),
 
