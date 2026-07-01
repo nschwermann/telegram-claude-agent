@@ -53,13 +53,34 @@ interactively do **not** work in a headless `claude -p`, so Brokk needs his own 
   Bash — same pattern as the `telegram` skill; added to the allowlist only for the runs that
   need them, escalated to **Sonnet 5** for summarization/reasoning.
 
-## Decisions needed to build
+## Decided (2026-06-30)
 
-1. **Auth:** one OAuth token as you (recommended) vs. a service account. Read-only to start?
-2. **Services now:** Calendar + Gmail + Drive together, or Drive/docs first then Calendar/Gmail?
-3. **Proactive DM:** OK for Brokk to DM you unprompted (rate-limited, and how chatty)?
-4. **No-go zones:** any calendars / Gmail labels / Drive folders that are strictly off-limits
-   even for reading?
+- **Auth:** one Google OAuth **as Nathan**, **read-only** to start.
+- **Services:** Calendar + Gmail + Drive together (read-only).
+- Still open: proactive-DM chattiness, and any strict no-go zones (calendars/labels/folders).
 
-Until these land, Brokk stays reactive-chat + (opt-in) shadow capture; no connected-service
-access is wired.
+## Setup — one-time (Nathan)
+
+1. In **Google Cloud Console**: create/select a project → **Enable APIs**: Google Calendar
+   API, Gmail API, Google Drive API.
+2. **OAuth consent screen**: External (or Internal if Workspace); add yourself as a test user;
+   add the three read-only scopes (`calendar.readonly`, `gmail.readonly`, `drive.readonly`).
+3. **Credentials → Create OAuth client → "Desktop app".** Copy the client id + secret into
+   `.env` as `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`.
+4. Run **`pnpm google:auth`** → open the printed URL, approve → it prints
+   `GOOGLE_REFRESH_TOKEN=...`; paste that into `.env`.
+5. Tell me — I'll smoke-test `foundry-google` and wire it into the **DM assistant** path
+   first (safe), then we design group-answering guardrails before enabling those.
+
+## Build status
+
+Built on branch `sprint-3-google` (typechecks; **untested against live Google** until the
+OAuth above is done, and **not wired into the engine** yet):
+- `src/google/auth.ts` — OAuth client + Calendar/Gmail/Drive clients from env.
+- `src/scripts/googleAuth.ts` (`pnpm google:auth`) — loopback flow to mint the refresh token.
+- `src/skill/google.ts` — `foundry-google` CLI: `cal-agenda`, `cal-find`, `mail-search`,
+  `drive-resolve`, `drive-read`.
+- `plugin/skills/google/SKILL.md` — the skill manifest.
+
+Next after auth works: wire the `google` skill into the DM path (allowlist + Sonnet 5), add
+Telegram-document ingestion, then design the group-answering guardrail.
