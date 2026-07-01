@@ -1,0 +1,5 @@
+{
+  "name": "foundry-telegram",
+  "version": "0.1.0",
+  "description": "Telegram read/send tools for the Foundry Bot (Foreman Brokk) engine. Loaded per-invocation via --plugin-dir; not for interactive sessions."
+}

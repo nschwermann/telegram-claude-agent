@@ -12,6 +12,9 @@
 | 2026-06-30 | Local-only hosting, always-on long-poll listener (no webhook) | Real-time @-mention without a public endpoint or cloud | ADR-002 |
 | 2026-06-30 | Debounce-on-lull proactive trigger | Better context + far fewer inference calls vs per-message | ADR-003 |
 | 2026-06-30 | Sprints map 1:1 to PRD §9 phases; Sprint 1 = Phase 0 + Phase 1 | Follow the PRD's vetted phasing; infra-first | `SPRINTS.md` |
+| 2026-06-30 | Telegram capability = a Claude Code **skill**, not an MCP server | Only consumer is the `claude -p` engine; skill is simpler, shares code, tighter perms | ADR-004 |
+| 2026-06-30 | Listener owns the offset in SQLite (manual `getUpdates` loop, not grammY's poller) | Durable exactly-once checkpoint; grammY's poller keeps the offset in memory | `src/listener/loop.ts` |
+| 2026-06-30 | Engine perms = `--permission-mode default` + tight `--allowedTools` (not bypass) | In `-p` unallowed tools are denied → surface = telegram skill only | ADR-004 |
 
 _Append rows as decisions are made. For larger decisions, write a full ADR in `ARCHITECTURE.md` and
 link it here._

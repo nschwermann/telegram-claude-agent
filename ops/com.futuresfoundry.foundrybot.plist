@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  launchd LaunchAgent template for the Foundry Bot listener.
+  Placeholders (__NODE_BIN__, __REPO_DIR__, __PATH__, __HOME__) are substituted by
+  ops/install-launchd.sh at install time. Do not load this template directly.
+
+  It's a LaunchAgent (runs in Nathan's GUI login session) so `claude -p` can reach the
+  subscription OAuth token in the login keychain.
+-->
+<plist version="1.0">
+  <dict>
+    <key>Label</key>
+    <string>com.futuresfoundry.foundrybot</string>
+
+    <key>ProgramArguments</key>
+    <array>
+      <string>__NODE_BIN__</string>
+      <string>__REPO_DIR__/dist/index.js</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>__REPO_DIR__</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+      <key>PATH</key>
+      <string>__PATH__</string>
+      <key>HOME</key>
+      <string>__HOME__</string>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>KeepAlive</key>
+    <dict>
+      <key>SuccessfulExit</key>
+      <false/>
+    </dict>
+
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+
+    <key>ProcessType</key>
+    <string>Background</string>
+
+    <key>StandardOutPath</key>
+    <string>__HOME__/Library/Logs/foundry-bot/out.log</string>
+    <key>StandardErrorPath</key>
+    <string>__HOME__/Library/Logs/foundry-bot/err.log</string>
+  </dict>
+</plist>

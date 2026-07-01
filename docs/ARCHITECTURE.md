@@ -87,5 +87,25 @@ Record each significant choice as it's made. Format:
 - **Consequences:** Better context, far fewer inference calls, better social timing; ~1 min lull
   latency (still feels live). Reactive @-mention path is exempt and fires immediately.
 
+### ADR-004: Telegram capability = a Claude Code skill, not an MCP server
+- **Date:** 2026-06-30
+- **Status:** accepted (supersedes the "Telegram-as-MCP-server" design in brain PRD §7 / `docs/PRD.md` F2)
+- **Context:** The PRD called for wrapping `get_new_messages` / `download_file` / `send_message` /
+  `send_animation` as a local MCP stdio server. But the *only* consumer of those operations is the
+  `claude -p` engine — the listener talks to Telegram directly through the shared grammY client, not
+  through the server. An MCP server would add a second long-lived process, `--mcp-config` plumbing, and
+  a secret-passing dance for a single Claude-Code consumer.
+- **Decision:** Ship the Telegram operations as a **skill** — a `foundry-tg` CLI (`src/skill/`) plus a
+  `SKILL.md`, bundled as a plugin under `plugin/` and loaded per-invocation via `--plugin-dir`. The
+  engine runs with `--permission-mode default` and a tight `--allowedTools` allowlist
+  (`Skill(telegram)` + `Bash(node <abs>/dist/skill/cli.js:*)`). Secrets reach the CLI via the
+  `claude -p` child env, never argv. The CLI reuses the listener's own config/db/telegram modules.
+- **Consequences:** Simpler (no server process, no mcp-config file), tighter security (in `-p` mode
+  unallowed tools are denied, so the engine's surface is exactly the Telegram CLI + vault file tools),
+  and equally reusable by Cowork (also Claude Code). The `get-new-messages` command reads the SQLite
+  cache — it must never call `getUpdates` (only the listener does), preserving the single-consumer
+  invariant. Trade-off: the skill's `SKILL.md` and allowlist reference the CLI by its canonical
+  absolute path (single-machine local tooling); if the repo moves, update both.
+
 _(Add new ADRs below as the build progresses. Summarize material ones back to the brain per the
 write-back rule in `CLAUDE.md`.)_
