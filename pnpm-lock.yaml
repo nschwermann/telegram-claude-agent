@@ -8,15 +8,24 @@ importers:
 
   .:
     dependencies:
+      '@googleapis/calendar':
+        specifier: ^15.0.0
+        version: 15.0.0
+      '@googleapis/drive':
+        specifier: ^20.2.0
+        version: 20.2.0
+      '@googleapis/gmail':
+        specifier: ^17.0.0
+        version: 17.0.0
       better-sqlite3:
         specifier: ^12.11.1
         version: 12.11.1
       dotenv:
         specifier: ^17.4.2
         version: 17.4.2
-      googleapis:
-        specifier: ^173.0.0
-        version: 173.0.0
+      google-auth-library:
+        specifier: ^10.9.0
+        version: 10.9.0
       grammy:
         specifier: ^1.44.0
         version: 1.44.0
@@ -254,6 +263,18 @@ packages:
   '@eslint/plugin-kit@0.7.2':
     resolution: {integrity: sha512-+CNAzxglkrpNf/kKywqQfk74QjtceuOE7Qm+AF8miRvPF/wmmK5+OJOgVh3AVTT3RP2mH3+FOaxlE5v72owk0A==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
+
+  '@googleapis/calendar@15.0.0':
+    resolution: {integrity: sha512-K5FVIhFOgAaNsfshvOEmGkT7kkowM69MzMYATGDA6Ol3ZwqIK0nZJnS9/keFVYkId6MT2elAy+omcAMUdadHww==}
+    engines: {node: '>=12.0.0'}
+
+  '@googleapis/drive@20.2.0':
+    resolution: {integrity: sha512-6xPjqqLl34jBXWYMO34ywLVQsT8FgH948x8YI9o6Tdqs7+n4QRyvkC+BcvVQaAPNc+pyqsvZAXcbdMEcGgDUGw==}
+    engines: {node: '>=12.0.0'}
+
+  '@googleapis/gmail@17.0.0':
+    resolution: {integrity: sha512-pV0E+has0ZCqIJoaTmQkOyuRXDtcC8bvH+hmoqGH+J2qxEzhsLT3VX69v6Ef7bifhwokYH82rgQlMRHpFDLrmw==}
+    engines: {node: '>=12.0.0'}
 
   '@grammyjs/types@3.28.0':
     resolution: {integrity: sha512-4JvXCdxRZHCje0M4gHzLwtB4bLno3WD28xd8CNfk4POWIu73BFnSvGeW6OQ5gPem4eYTEwkD9yDaXssixl6tMQ==}
@@ -715,10 +736,6 @@ packages:
   googleapis-common@8.0.2:
     resolution: {integrity: sha512-5MXeQzIZaqCH7B+HJWqhQm946VARpZep6acbWSr/fcgF2cQANq7allgX+i/G0EqF0WyUxB277gtWMzRYHMl9tg==}
     engines: {node: '>=18.0.0'}
-
-  googleapis@173.0.0:
-    resolution: {integrity: sha512-xEJJYLZ4qeenVyfzispNfRjCe9bsv7CzBv5zYFLvScOze9snJ8S9W6hjQ729CWPQt5mvn/JrcRaCHzQiukt0ng==}
-    engines: {node: '>=18'}
 
   gopd@1.2.0:
     resolution: {integrity: sha512-ZUKRh6/kUFoAiTAtTYPZJ3hw9wNxx+BIBOijnlG9PnrJsCcSjs1wyyD6vJpaYtgnzDrKYRSqf3OO6Rfa93xsRg==}
@@ -1280,6 +1297,24 @@ snapshots:
       '@eslint/core': 1.2.1
       levn: 0.4.1
 
+  '@googleapis/calendar@15.0.0':
+    dependencies:
+      googleapis-common: 8.0.2
+    transitivePeerDependencies:
+      - supports-color
+
+  '@googleapis/drive@20.2.0':
+    dependencies:
+      googleapis-common: 8.0.2
+    transitivePeerDependencies:
+      - supports-color
+
+  '@googleapis/gmail@17.0.0':
+    dependencies:
+      googleapis-common: 8.0.2
+    transitivePeerDependencies:
+      - supports-color
+
   '@grammyjs/types@3.28.0': {}
 
   '@humanfs/core@0.19.2':
@@ -1817,13 +1852,6 @@ snapshots:
       google-logging-utils: 1.1.3
       qs: 6.15.3
       url-template: 2.0.8
-    transitivePeerDependencies:
-      - supports-color
-
-  googleapis@173.0.0:
-    dependencies:
-      google-auth-library: 10.9.0
-      googleapis-common: 8.0.2
     transitivePeerDependencies:
       - supports-color
 

@@ -2,15 +2,21 @@
 import 'dotenv/config';
 // `foundry-google <command> [--flags]` — read-only Calendar / Gmail / Drive for the engine.
 // Prints ONE line of JSON to stdout; logs to stderr. Authenticates as Nathan via the stored
-// refresh token (read-only scopes). READ is broad; what reaches the GROUP is gated elsewhere
-// by F10 + the no-personal-data-leak rule (see docs/ASSISTANT.md).
-import { authorizedClients } from '../google/auth.js';
+// refresh token (read-only scopes). Each command loads ONLY the Google API it needs (lazy
+// dynamic import), so a calendar query never pulls in the gmail/drive libraries. READ is
+// broad; what reaches the GROUP is gated by F10 + the no-personal-data-leak rule.
+import type { OAuth2Client } from 'google-auth-library';
+import {
+  authorizedOAuthClient,
+  calendarClient,
+  driveClient,
+  gmailClient,
+} from '../google/auth.js';
 import { childLogger } from '../logger.js';
 
 const log = childLogger('gskill');
 
 type Flags = Record<string, string | boolean>;
-type Clients = ReturnType<typeof authorizedClients>;
 
 function parseFlags(argv: string[]): Flags {
   const flags: Flags = {};
@@ -42,15 +48,15 @@ function num(v: string | boolean | undefined, fallback: number): number {
   const n = typeof v === 'string' ? Number(v) : NaN;
   return Number.isFinite(n) ? n : fallback;
 }
-
 function fileIdFromUrl(url: string): string | null {
   return /\/d\/([\w-]+)/.exec(url)?.[1] ?? /[?&]id=([\w-]+)/.exec(url)?.[1] ?? null;
 }
 
-async function calAgenda(flags: Flags, g: Clients) {
+async function calAgenda(flags: Flags, auth: OAuth2Client) {
+  const calendar = await calendarClient(auth);
   const days = num(flags.days, 7);
   const now = new Date();
-  const res = await g.calendar.events.list({
+  const res = await calendar.events.list({
     calendarId: 'primary',
     timeMin: now.toISOString(),
     timeMax: new Date(now.getTime() + days * 86_400_000).toISOString(),
@@ -69,11 +75,12 @@ async function calAgenda(flags: Flags, g: Clients) {
   return { count: events.length, events };
 }
 
-async function calFind(flags: Flags, g: Clients) {
+async function calFind(flags: Flags, auth: OAuth2Client) {
+  const calendar = await calendarClient(auth);
   const q = str(flags.q);
   const days = num(flags.days, 60);
   const now = new Date();
-  const res = await g.calendar.events.list({
+  const res = await calendar.events.list({
     calendarId: 'primary',
     q,
     timeMin: new Date(now.getTime() - days * 86_400_000).toISOString(),
@@ -93,14 +100,15 @@ async function calFind(flags: Flags, g: Clients) {
   return { count: events.length, events };
 }
 
-async function mailSearch(flags: Flags, g: Clients) {
+async function mailSearch(flags: Flags, auth: OAuth2Client) {
+  const gmail = await gmailClient(auth);
   const q = str(flags.q);
   const limit = Math.min(num(flags.limit, 10), 25);
-  const list = await g.gmail.users.messages.list({ userId: 'me', q, maxResults: limit });
+  const list = await gmail.users.messages.list({ userId: 'me', q, maxResults: limit });
   const messages = [];
   for (const ref of list.data.messages ?? []) {
     if (!ref.id) continue;
-    const m = await g.gmail.users.messages.get({
+    const m = await gmail.users.messages.get({
       userId: 'me',
       id: ref.id,
       format: 'metadata',
@@ -120,10 +128,11 @@ async function mailSearch(flags: Flags, g: Clients) {
   return { count: messages.length, messages };
 }
 
-async function driveResolve(flags: Flags, g: Clients) {
+async function driveResolve(flags: Flags, auth: OAuth2Client) {
+  const drive = await driveClient(auth);
   const id = flags.id ? str(flags.id) : fileIdFromUrl(str(flags.url));
   if (!id) return { ok: false as const, error: 'could not extract a file id from --url (or pass --id)' };
-  const res = await g.drive.files.get({
+  const res = await drive.files.get({
     fileId: id,
     fields: 'id,name,mimeType,size',
     supportsAllDrives: true,
@@ -133,29 +142,29 @@ async function driveResolve(flags: Flags, g: Clients) {
 
 const MAX_TEXT = 2_000_000;
 
-async function driveRead(flags: Flags, g: Clients) {
+async function driveRead(flags: Flags, auth: OAuth2Client) {
+  const drive = await driveClient(auth);
   const id = str(flags.id);
   if (!id) return { ok: false as const, error: '--id required' };
-  const meta = await g.drive.files.get({
+  const meta = await drive.files.get({
     fileId: id,
     fields: 'id,name,mimeType,size',
     supportsAllDrives: true,
   });
   const mime = meta.data.mimeType ?? '';
   const name = meta.data.name ?? id;
-
   const asText = (data: unknown) => String(data).slice(0, MAX_TEXT);
 
   if (mime === 'application/vnd.google-apps.document') {
-    const r = await g.drive.files.export({ fileId: id, mimeType: 'text/plain' }, { responseType: 'text' });
+    const r = await drive.files.export({ fileId: id, mimeType: 'text/plain' }, { responseType: 'text' });
     return { ok: true as const, name, mimeType: mime, text: asText(r.data) };
   }
   if (mime === 'application/vnd.google-apps.spreadsheet') {
-    const r = await g.drive.files.export({ fileId: id, mimeType: 'text/csv' }, { responseType: 'text' });
+    const r = await drive.files.export({ fileId: id, mimeType: 'text/csv' }, { responseType: 'text' });
     return { ok: true as const, name, mimeType: mime, text: asText(r.data) };
   }
   if (mime.startsWith('text/') || mime === 'application/json') {
-    const r = await g.drive.files.get(
+    const r = await drive.files.get(
       { fileId: id, alt: 'media', supportsAllDrives: true },
       { responseType: 'text' },
     );
@@ -170,18 +179,18 @@ async function driveRead(flags: Flags, g: Clients) {
   };
 }
 
-async function dispatch(command: string | undefined, flags: Flags, g: Clients): Promise<unknown> {
+async function dispatch(command: string | undefined, flags: Flags, auth: OAuth2Client): Promise<unknown> {
   switch (command) {
     case 'cal-agenda':
-      return calAgenda(flags, g);
+      return calAgenda(flags, auth);
     case 'cal-find':
-      return calFind(flags, g);
+      return calFind(flags, auth);
     case 'mail-search':
-      return mailSearch(flags, g);
+      return mailSearch(flags, auth);
     case 'drive-resolve':
-      return driveResolve(flags, g);
+      return driveResolve(flags, auth);
     case 'drive-read':
-      return driveRead(flags, g);
+      return driveRead(flags, auth);
     default:
       throw new Error(
         `unknown command: ${command ?? '(none)'}; expected cal-agenda | cal-find | mail-search | drive-resolve | drive-read`,
@@ -193,16 +202,16 @@ async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
   const flags = parseFlags(rest);
 
-  let g: Clients;
+  let auth: OAuth2Client;
   try {
-    g = authorizedClients();
+    auth = authorizedOAuthClient();
   } catch (err) {
     emit({ ok: false, error: errMsg(err) });
     process.exit(1);
   }
 
   try {
-    emit(await dispatch(command, flags, g));
+    emit(await dispatch(command, flags, auth));
     process.exit(0);
   } catch (err) {
     log.error({ err: errMsg(err), command }, 'google command failed');

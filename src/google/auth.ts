@@ -1,7 +1,8 @@
 // Google OAuth for the headless bot. Brokk authenticates AS Nathan (a stored refresh
-// token) with read-only scopes, so it sees exactly what Nathan can (Alex's shares included).
-// The claude.ai connectors don't work headless — hence our own credential.
-import { google } from 'googleapis';
+// token) with read-only scopes. To keep startup cheap, this module imports only the small
+// google-auth-library; the heavy per-API clients (calendar/gmail/drive) are loaded LAZILY
+// via dynamic import, so a calendar query never loads the gmail/drive libraries.
+import { OAuth2Client } from 'google-auth-library';
 
 export const GOOGLE_SCOPES = [
   'https://www.googleapis.com/auth/calendar.readonly',
@@ -9,8 +10,7 @@ export const GOOGLE_SCOPES = [
   'https://www.googleapis.com/auth/drive.readonly',
 ] as const;
 
-/** Loopback redirect for the one-time auth flow. Register this in the OAuth client (a
- *  "Desktop app" client accepts localhost redirects). */
+/** Loopback redirect for the one-time auth flow (a "Desktop app" client accepts localhost). */
 export const DEFAULT_REDIRECT_URI = 'http://localhost:4571/callback';
 
 export interface OAuthOptions {
@@ -20,24 +20,14 @@ export interface OAuthOptions {
   redirectUri?: string;
 }
 
-export function makeOAuthClient(opts: OAuthOptions) {
-  const client = new google.auth.OAuth2(
-    opts.clientId,
-    opts.clientSecret,
-    opts.redirectUri ?? DEFAULT_REDIRECT_URI,
-  );
+export function makeOAuthClient(opts: OAuthOptions): OAuth2Client {
+  const client = new OAuth2Client({
+    clientId: opts.clientId,
+    clientSecret: opts.clientSecret,
+    redirectUri: opts.redirectUri ?? DEFAULT_REDIRECT_URI,
+  });
   if (opts.refreshToken) client.setCredentials({ refresh_token: opts.refreshToken });
   return client;
-}
-
-export type OAuthClient = ReturnType<typeof makeOAuthClient>;
-
-export function makeGoogleClients(auth: OAuthClient) {
-  return {
-    calendar: google.calendar({ version: 'v3', auth }),
-    gmail: google.gmail({ version: 'v1', auth }),
-    drive: google.drive({ version: 'v3', auth }),
-  };
 }
 
 export interface GoogleEnv {
@@ -59,9 +49,28 @@ export function loadGoogleEnv(): GoogleEnv {
   return { clientId, clientSecret, refreshToken };
 }
 
-/** An authorized client set from env, ready for the skill commands. */
-export function authorizedClients() {
-  const env = loadGoogleEnv();
-  const auth = makeOAuthClient(env);
-  return makeGoogleClients(auth);
+/** An authorized OAuth client from env — cheap (no API library loaded yet). */
+export function authorizedOAuthClient(): OAuth2Client {
+  return makeOAuthClient(loadGoogleEnv());
+}
+
+// --- Lazy per-API clients: each dynamic-imports ONLY its own package on first use. --------
+//
+// `auth as never`: our google-auth-library may differ by a patch version from the copy
+// bundled inside each @googleapis/* package, which TypeScript treats as a nominally distinct
+// (yet runtime-identical) OAuth2Client. The cast bridges that gap.
+
+export async function calendarClient(auth: OAuth2Client) {
+  const { calendar } = await import('@googleapis/calendar');
+  return calendar({ version: 'v3', auth: auth as never });
+}
+
+export async function gmailClient(auth: OAuth2Client) {
+  const { gmail } = await import('@googleapis/gmail');
+  return gmail({ version: 'v1', auth: auth as never });
+}
+
+export async function driveClient(auth: OAuth2Client) {
+  const { drive } = await import('@googleapis/drive');
+  return drive({ version: 'v3', auth: auth as never });
 }
