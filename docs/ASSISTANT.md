@@ -15,15 +15,20 @@ Examples:
 
 ## Trust model (extends F10 — three tiers)
 
-1. **Read — broad.** Brokk may read the whole vault + Nathan's Calendar / Drive / Gmail to do
-   his job. Reading is never the leak risk.
-2. **Share to the GROUP — gated.** F10 applies (only FF-native/adjacent sources), PLUS a
-   personal-data rule: never surface Nathan's non-FF calendar events, personal email, or
-   unrelated docs to the group. Answer only the FF-relevant fact asked for, nothing adjacent.
-   Confidential-callout redaction still applies.
-3. **DM to Nathan — high trust.** It's Nathan's own data to himself, so Brokk can proactively
-   surface anything: docs to review, unanswered invites, follow-ups, withheld/draft insights.
-   The DM is the private review channel (the "For Nathan" queue, pushed to him).
+1. **Read — broad, and INGEST is a core job.** Brokk reads the whole vault + Nathan's
+   Calendar/Drive/Gmail + all shared files. **Ingesting FF material — including large or
+   "INTERNAL/CONFIDENTIAL" docs — is a primary task**, not something to shy from. He only ever
+   talks to the founders channel + Nathan's DM (both inside the company), so there's no
+   external audience. His value: distill information-overload docs to the signal, add
+   the important bits to the vault, and flag what matters to Nathan.
+2. **Boundary = cross-domain, not FF-confidentiality.** The one hard rule: never surface
+   Nathan's **personal / non-FF material** (Anumatech, health, finances, personal life,
+   unrelated contacts) into the founders channel. FF-internal/confidential material is fine
+   among the founders (they own it); personal/other-studio material is not. (The
+   confidential-callout redaction still exists for genuinely do-not-share sub-facts in vault
+   notes — a narrow safety, not a block on reading.)
+3. **DM to Nathan — high trust.** Anything about his own data. The DM is where Brokk
+   proactively surfaces highlights, docs to review, follow-ups, and gaps/opportunities.
 
 ## Capabilities & phasing
 
