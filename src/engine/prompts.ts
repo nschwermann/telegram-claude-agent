@@ -26,6 +26,38 @@ export function buildPingPrompt(replyToMessageId: number): string {
   ].join('\n');
 }
 
+export interface BurstMessage {
+  from: string | null;
+  ts: number;
+  text: string | null;
+}
+
+/** Capture-classification prompt. The engine acts as a pure classifier and returns JSON
+ *  only — our code does the vault writes. No sharing happens here (capture is silent). */
+export function buildCapturePrompt(messages: BurstMessage[]): string {
+  const transcript = messages
+    .map((m) => `[${new Date(m.ts * 1000).toISOString()}] ${m.from ?? 'unknown'}: ${m.text ?? ''}`)
+    .join('\n');
+  return [
+    'You are classifying a burst of Futures Foundry channel messages for knowledge capture.',
+    'Extract only what is genuinely present — do not invent. If nothing is worth capturing, set worthCapturing=false.',
+    '',
+    'Return ONLY a JSON object (no prose, no code fence) with this shape:',
+    '{',
+    '  "worthCapturing": boolean,',
+    '  "summary": string,               // one-line summary of the burst',
+    '  "decisions": string[],           // decisions or key facts stated',
+    '  "actions": [{"title": string, "detail": string}],  // action items / todos',
+    '  "docs": [{"title": string, "link": string}],       // shared docs/links',
+    '  "insights": string[],            // useful context/insights raised',
+    '  "questions": string[]            // open questions raised',
+    '}',
+    '',
+    'Messages:',
+    transcript,
+  ].join('\n');
+}
+
 /** Conversational reply prompt for the reactive path (greetings, @-mentions, replies). */
 export function buildReplyPrompt(sender: string, text: string, replyToMessageId: number): string {
   return [

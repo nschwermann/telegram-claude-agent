@@ -15,6 +15,10 @@
 | 2026-06-30 | Telegram capability = a Claude Code **skill**, not an MCP server | Only consumer is the `claude -p` engine; skill is simpler, shares code, tighter perms | ADR-004 |
 | 2026-06-30 | Listener owns the offset in SQLite (manual `getUpdates` loop, not grammY's poller) | Durable exactly-once checkpoint; grammY's poller keeps the offset in memory | `src/listener/loop.ts` |
 | 2026-06-30 | Engine perms = `--permission-mode default` + tight `--allowedTools` (not bypass) | In `-p` unallowed tools are denied → surface = telegram skill only | ADR-004 |
+| 2026-06-30 | Reactive replies scoped to `TELEGRAM_CHAT_ID` in the loop | A stranger who adds the bot elsewhere can't spawn `claude -p` on the host | `src/listener/loop.ts` |
+| 2026-06-30 | Capture: engine is a pure JSON classifier; vault writes are deterministic via a tested writer | Keeps never-overwrite guarantees in our code, not the model; no broad file tools for the engine | `src/capture/`, `src/vault/writer.ts` |
+| 2026-06-30 | F10 source-boundary resolver = deny-by-default + confidential-callout redaction | The #1 hard requirement; pure/tested, must gate any posting | `src/vault/sourceBoundary.ts` |
+| 2026-06-30 | Sprint 2 capture built + tested but NOT wired live | Enabling writes real vault notes — awaits Nathan's review of quality + locations | `docs/SPRINTS.md`, branch `sprint-2-capture` |
 
 _Append rows as decisions are made. For larger decisions, write a full ADR in `ARCHITECTURE.md` and
 link it here._
