@@ -32,14 +32,46 @@ Enforcement note: the CLI has filesystem access, so **the CLI is the trusted gat
 send-message pinning chat) — it checks F10 before returning content. The engine can only call
 the CLI, never read files directly.
 
-## Knowledge accretion (how the FF base grows from chat)
-Writers already exist (`src/vault/writer.ts`, append-or-create / never-overwrite). Routing:
-- **Foreman's Log** → `Futures Foundry/Projects/Foundry Bot/Foreman's Log/YYYY-MM-DD.md` (home).
-- **Decisions / key facts** → appended to the relevant `memory/projects/<FF>.md` canonical note (FF-scoped write; append-only).
-- **Docs / summaries** → `Futures Foundry/Projects/<Project>/Docs/`.
-- **Action items** → `Tasks/` per the existing SOP (`#task`, `project:` = FF project).
-- **New FF people** learned in chat → `memory/people/<Name>.md` with `ff_share: true` + `ff_relation:` (or flagged for Nathan if borderline — default deny).
-Write scope = the same F10 set (Brokk may only create/append FF-scoped notes).
+## Write model: two-tier (Brokk stages → Librarian curates)
+Two agents, clean separation — capture is cheap/fast/low-risk; curation is deliberate/smart/
+git-backed.
+
+**1. Brokk (always-on bot, Haiku/Sonnet):** low-risk, append-only. Writes ONLY to:
+- **Inbox** — `Futures Foundry/Projects/Foundry Bot/Inbox/` — dated, structured findings &
+  recommendations (one entry per item: `type` decision/action/doc/insight/gap, source
+  message(s), confidence, proposed target note, suggested `[[wikilinks]]`). He does NOT touch
+  organized notes.
+- **Foreman's Log** — his own activity log (home).
+
+  Brokk never edits canonical/people notes directly, so he can't corrupt the organized vault.
+
+**2. The Librarian (scheduled curator, smarter model, FULL vault access):** runs on a timer,
+processes the Inbox and keeps the vault clean:
+- Integrate each inbox entry into the right note (append decisions to `memory/projects/<FF>.md`,
+  create/flag `memory/people/<Name>.md` with `ff_share`, spin up `Tasks/` notes per SOP, file
+  docs under the project folder).
+- Fix/dedupe/update `[[wikilinks]]`, keep structure tidy.
+- **Spot gaps & opportunities** and surface them to Nathan (a "For Nathan" note + a DM via
+  Brokk's telegram skill).
+- Mark inbox entries processed (move to `Inbox/_processed/`).
+- Commit to git before + after each run (see below).
+
+The Librarian is trusted + git-backed, so it's not F10-jailed for *reads* (it organizes the
+whole vault) — but it still only *shares* FF material outward. Cadence + model are decisions
+below.
+
+## Version history (git safety net)
+An extra, revertible history layer on top of iCloud — so an agent mistake is undoable.
+- **Recommended:** a git repo whose **git-dir lives OUTSIDE iCloud** (e.g.
+  `~/vault-history.git`) with **work-tree = the vault**
+  (`git --git-dir=~/vault-history.git --work-tree="<vault>" …`). Keeps `.git` off iCloud (no
+  sync/corruption risk from multiple devices touching `.git`), while snapshotting the real
+  vault files. Revert = check a file/commit back into the vault.
+- Commit triggers: on a timer (catches Brokk's inbox + any manual edits) **and** before/after
+  every Librarian run (so each curation is an atomic, revertible checkpoint).
+- Alternatives: the Obsidian Git community plugin (simple, but puts `.git` in the iCloud
+  vault); or a periodic `rsync`+commit mirror. All meet the goal; the external git-dir is the
+  cleanest.
 
 ## Home operating manual
 Add **`Futures Foundry/CLAUDE.md`** — Brokk's charter (loaded when the engine's cwd/context is
@@ -52,16 +84,21 @@ notes — single source of truth. Brokk builds the who's-who from those via the 
 separate roster note to maintain.
 
 ## Phasing (after Google testing)
-1. Build the `vault` skill (read + resolve + search, F10-gated) + tests; add to the engine
-   allowlist for reactive/DM runs.
-2. Add `Futures Foundry/CLAUDE.md` charter; load FF context so Brokk answers "what do we know
-   about X?" from the knowledge base.
-3. Turn on capture accretion (Sprint 2 pipeline) writing into the FF-scoped set, shadow first.
-4. Roster: add handles to FF people notes; Brokk resolves names ↔ handles.
+1. **Git history layer** — set it up FIRST, before any agent writes to the vault (safety net).
+2. `vault` **read skill** (read + resolve + search, F10-gated) + tests; add to the engine
+   allowlist. `Futures Foundry/CLAUDE.md` charter → Brokk answers "what do we know about X?".
+3. **Brokk Inbox staging** — capture writes structured findings/recommendations to the Inbox
+   (+ Foreman's Log); no organized-note writes.
+4. **The Librarian** — scheduled curator (full access + git): integrate the Inbox, tidy
+   wikilinks, spot gaps/opportunities → surface to Nathan, commit each run.
+5. Roster: `telegram:`/`discord:` on FF people notes; Brokk resolves names ↔ handles.
 
-## Open items
-- Wikilink resolution rules when a name is ambiguous (multiple matches) — default to the
-  FF-scoped match; deny/ask if none in scope.
-- Write-boundary UX: confirm Brokk appending to `memory/projects/<FF>.md` (outside the FF
-  folder but FF-scoped) is acceptable, or keep all writes physically under `Futures Foundry/`.
-- Whether `vault-search` should also cover `Tasks/` (FF tasks) and the Foreman's Log.
+## Open items / decisions
+- **Git location:** external git-dir + vault work-tree (recommended) vs Obsidian Git plugin
+  (in-vault `.git`) vs rsync mirror.
+- **Librarian cadence:** nightly, hourly-if-inbox-nonempty, or on-demand.
+- **Librarian model:** Opus (best curation) vs Sonnet (cheaper).
+- Inbox entry schema (fields the Librarian needs to integrate reliably).
+- Wikilink resolution when a name is ambiguous — default to the FF-scoped match; deny/ask if none.
+- Whether `vault-search` also covers `Tasks/` (FF tasks) and the Foreman's Log.
+- Naming: the Librarian could be a second dwarven persona (e.g. a Scribe/Loremaster) — TBD.
