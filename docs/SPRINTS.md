@@ -46,11 +46,17 @@ Still to do before capture goes live:
 - [ ] Slash commands `/digest`, `/mute`, `/capture`.
 - [ ] Wire the source-boundary resolver into the (future) posting path + record source notes in the `posts` audit log.
 
-## Sprint 3 — Document analysis (PRD Phase 3)
+## Sprint 3 — Document analysis + connected services (PRD Phase 3)
 
-- [ ] `getFile` download (graceful on 20 MB limit; log oversize).
+> Expanded scope: Brokk is also Nathan's personal FF assistant with Calendar/Drive/Gmail
+> access + proactive DM. See `docs/ASSISTANT.md` for the vision, trust model, and auth
+> decision (one Google OAuth covers Calendar+Gmail+Drive).
+
+- [ ] `getFile` download (graceful on 20 MB limit; log oversize) → summarize → Docs note.
 - [ ] Engine extracts/summarizes PDF/DOCX/PPTX → Docs notes.
-- [ ] External link handling (Drive/Notion/web) where accessible.
+- [ ] Google Drive read (links + shared docs) via a `gdrive` skill.
+- [ ] Google Calendar read (answer invite/availability questions; flag to DM).
+- [ ] Proactive DM nudges to Nathan for things needing his eyes.
 
 ## Sprint 4 — Autonomous posting + personality (PRD Phase 4)
 
