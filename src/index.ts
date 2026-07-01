@@ -54,14 +54,14 @@ async function main(): Promise<void> {
   }
 
   const rateLimiter = new RateLimiter(cfg.claudeCallsPerHour);
-  const onUpdates = makeReactiveTrigger({ cfg, repos, rateLimiter, botId, botUsername });
+  const onUpdates = makeReactiveTrigger({ cfg, repos, rateLimiter, api, botId, botUsername });
 
   try {
     await runLoop({
       db,
       api,
       repos,
-      chatId: cfg.telegramChatId,
+      allowedChatIds: cfg.allowedChatIds,
       pollTimeoutS: cfg.pollTimeoutS,
       signal: controller.signal,
       onUpdates,

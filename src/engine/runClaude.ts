@@ -12,6 +12,9 @@ export interface RunClaudeOptions {
   prompt: string;
   systemPrompt?: string;
   model?: string;
+  /** Chat the skill's sends target this run (default: the primary FF group). Must be one
+   *  of cfg.allowedChatIds. */
+  targetChatId?: number;
 }
 
 export interface EngineResult {
@@ -72,7 +75,7 @@ export function buildArgs(cfg: AppConfig, opts: RunClaudeOptions): string[] {
   return args;
 }
 
-function buildEnv(cfg: AppConfig): NodeJS.ProcessEnv {
+function buildEnv(cfg: AppConfig, targetChatId?: number): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
 
   // COST GUARDRAIL: in subscription mode the CLI must use the logged-in OAuth/keychain
@@ -87,6 +90,9 @@ function buildEnv(cfg: AppConfig): NodeJS.ProcessEnv {
   // Secrets/paths the telegram skill child inherits (Invariant B — never on argv).
   env.TELEGRAM_BOT_TOKEN = cfg.telegramBotToken;
   env.TELEGRAM_CHAT_ID = String(cfg.telegramChatId);
+  // Per-run send destination (fixed here; the model cannot choose it) + the allowlist.
+  env.TELEGRAM_TARGET_CHAT = String(targetChatId ?? cfg.telegramChatId);
+  env.TELEGRAM_ALLOWED_CHATS = cfg.allowedChatIds.join(',');
   env.FOUNDRY_DB_PATH = cfg.dbPath;
   env.DOWNLOAD_DIR = cfg.downloadDir;
   env.MUTE_SENDS = String(cfg.muteSends);
@@ -98,7 +104,7 @@ function buildEnv(cfg: AppConfig): NodeJS.ProcessEnv {
 
 export function runClaude(cfg: AppConfig, opts: RunClaudeOptions): Promise<EngineResult> {
   const args = buildArgs(cfg, opts);
-  const env = buildEnv(cfg);
+  const env = buildEnv(cfg, opts.targetChatId);
 
   return new Promise<EngineResult>((resolvePromise) => {
     let settled = false;

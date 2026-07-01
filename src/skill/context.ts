@@ -30,6 +30,18 @@ export function errMsg(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+/** The chat a send targets this run — fixed by the engine via TELEGRAM_TARGET_CHAT and
+ *  validated against the allowlist. The model never chooses the destination. */
+export function resolveTargetChat(ctx: Ctx): number {
+  const target = ctx.cfg.targetChatId;
+  if (!ctx.cfg.allowedChats.includes(target)) {
+    throw new Error(
+      `target chat ${target} is not in the allowlist [${ctx.cfg.allowedChats.join(', ')}]`,
+    );
+  }
+  return target;
+}
+
 /** Retry a flaky async op (e.g. a Telegram API call) a few times with linear backoff.
  *  Telegram HTTP calls occasionally blip; one retry usually clears it. */
 export async function withRetry<T>(fn: () => Promise<T>, attempts = 3, baseMs = 500): Promise<T> {

@@ -17,11 +17,12 @@ export interface LoopDeps {
   db: DB;
   api: Api;
   repos: Repos;
-  chatId: number;
+  /** Chats the bot listens + reacts in (FF group + optional DM). */
+  allowedChatIds: number[];
   pollTimeoutS: number;
   signal: AbortSignal;
-  /** Called after each batch is durably ingested. Phase-1 trigger detection plugs in
-   *  here. Handler errors are logged and swallowed — they never stall ingest. */
+  /** Called after each batch is durably ingested. Trigger detection plugs in here.
+   *  Handler errors are logged and swallowed — they never stall ingest. */
   onUpdates?: (updates: Update[]) => Promise<void>;
 }
 
@@ -30,17 +31,28 @@ function errMsg(err: unknown): string {
 }
 
 export async function runLoop(deps: LoopDeps): Promise<void> {
-  const { db, api, repos, chatId, pollTimeoutS, signal } = deps;
+  const { db, api, repos, allowedChatIds, pollTimeoutS, signal } = deps;
+  const allowed = new Set(allowedChatIds);
+  const seenUnlisted = new Set<number>();
 
   let offset = repos.checkpoint.get().last_update_id + 1;
   let backoff = 1000;
-  log.info({ offset, chatId }, 'listener loop started');
+  log.info({ offset, allowedChatIds }, 'listener loop started');
 
   const ingest = db.transaction((batch: Update[]) => {
     for (const u of batch) {
       const row = updateToMessageRow(u);
-      if (row && row.chat_id === chatId) {
+      if (row && allowed.has(row.chat_id)) {
         repos.messages.insertOrIgnore(row);
+      } else if (u.message && !allowed.has(u.message.chat.id) && !seenUnlisted.has(u.message.chat.id)) {
+        // Discovery aid: surface unlisted chat ids once (e.g. a new DM) so they can be
+        // added to the allowlist. Their messages are otherwise ignored.
+        seenUnlisted.add(u.message.chat.id);
+        const chat = u.message.chat;
+        log.info(
+          { chatId: chat.id, type: chat.type, title: 'title' in chat ? chat.title : undefined },
+          'saw message from a chat NOT in the allowlist — add its id to enable it',
+        );
       }
     }
     const maxId = Math.max(...batch.map((u) => u.update_id));
@@ -71,11 +83,11 @@ export async function runLoop(deps: LoopDeps): Promise<void> {
     offset = Math.max(...updates.map((u) => u.update_id)) + 1;
     log.debug({ count: updates.length, offset }, 'ingested batch');
 
-    // Reactive triggers fire ONLY for the configured group. Anyone can add the bot to
-    // another group; scoping here prevents a stranger's /ping (or future @-mention) from
+    // Reactive triggers fire ONLY for allowlisted chats (FF group + optional DM). Anyone
+    // can add the bot to another group; scoping here prevents a stranger's message from
     // spawning claude -p on this machine. Capture storage is already chat-scoped above.
     if (deps.onUpdates) {
-      const inChat = updates.filter((u) => u.message?.chat.id === chatId);
+      const inChat = updates.filter((u) => u.message && allowed.has(u.message.chat.id));
       if (inChat.length > 0) {
         try {
           await deps.onUpdates(inChat);

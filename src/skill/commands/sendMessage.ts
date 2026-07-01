@@ -1,16 +1,17 @@
 import { z } from 'zod';
-import { withRetry, type Ctx, type Flags } from '../context.js';
+import { resolveTargetChat, withRetry, type Ctx, type Flags } from '../context.js';
 
 const schema = z.object({
   text: z.string().min(1, '--text is required'),
   replyTo: z.coerce.number().int().optional(),
 });
 
-/** Send a message to the FF group. chat_id is read from env (ctx.cfg.chatId), NOT a
- *  flag — the engine can only ever post to the configured group (pre-stages F10). */
+/** Send a message. The destination chat is fixed per-invocation by the engine
+ *  (TELEGRAM_TARGET_CHAT) and validated against the allowlist — NOT a model-chosen flag. */
 export async function sendMessage(flags: Flags, ctx: Ctx) {
   const { text, replyTo } = schema.parse({ text: flags.text, replyTo: flags['reply-to'] });
   const parseMode = flags.html === true ? 'HTML' : flags.markdown === true ? 'MarkdownV2' : undefined;
+  const target = resolveTargetChat(ctx);
 
   // MUTE_SENDS: log to the audit trail but do not actually send.
   if (ctx.cfg.muteSends) {
@@ -19,7 +20,7 @@ export async function sendMessage(flags: Flags, ctx: Ctx) {
   }
 
   const sent = await withRetry(() =>
-    ctx.api.sendMessage(ctx.cfg.chatId, text, {
+    ctx.api.sendMessage(target, text, {
       ...(replyTo ? { reply_parameters: { message_id: replyTo } } : {}),
       ...(parseMode ? { parse_mode: parseMode } : {}),
     }),

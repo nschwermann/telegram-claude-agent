@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { withRetry, type Ctx, type Flags } from '../context.js';
+import { resolveTargetChat, withRetry, type Ctx, type Flags } from '../context.js';
 
 const schema = z.object({
   animation: z.string().min(1, '--animation is required (https URL or file_id)'),
@@ -16,13 +16,15 @@ export async function sendAnimation(flags: Flags, ctx: Ctx) {
     replyTo: flags['reply-to'],
   });
 
+  const target = resolveTargetChat(ctx);
+
   if (ctx.cfg.muteSends) {
     ctx.repos.posts.insert({ type: 'gif', text: caption ?? animation, reasoning: 'MUTE_SENDS=true: suppressed' });
     return { ok: true as const, muted: true as const };
   }
 
   const sent = await withRetry(() =>
-    ctx.api.sendAnimation(ctx.cfg.chatId, animation, {
+    ctx.api.sendAnimation(target, animation, {
       ...(caption ? { caption } : {}),
       ...(replyTo ? { reply_parameters: { message_id: replyTo } } : {}),
     }),

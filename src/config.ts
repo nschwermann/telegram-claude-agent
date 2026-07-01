@@ -43,7 +43,10 @@ const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'
 const appSchema = z.object({
   // --- Telegram ---
   telegramBotToken: z.string().min(1, 'TELEGRAM_BOT_TOKEN is required'),
+  // Primary channel = the FF group (the "channel" the F10 boundary governs).
   telegramChatId: z.coerce.number({ message: 'TELEGRAM_CHAT_ID is required (numeric)' }).int(),
+  // Optional: Nathan's private DM with the bot, for testing. Positive number (= his user id).
+  telegramDmChatId: z.coerce.number().int().optional(),
 
   // --- Claude engine ---
   claudeAuthMode: z.enum(['subscription', 'apikey']).default('subscription'),
@@ -88,6 +91,8 @@ export type AppConfig = z.infer<typeof appSchema> & {
   dbPath: string;
   downloadDir: string;
   vaultPath: string;
+  /** Chats the bot listens + reacts in (FF group + optional DM). */
+  allowedChatIds: number[];
 };
 
 let cached: AppConfig | undefined;
@@ -99,6 +104,7 @@ export function loadConfig(): AppConfig {
   const parsed = appSchema.safeParse({
     telegramBotToken: raw('TELEGRAM_BOT_TOKEN'),
     telegramChatId: raw('TELEGRAM_CHAT_ID'),
+    telegramDmChatId: raw('TELEGRAM_DM_CHAT_ID'),
     claudeAuthMode: raw('CLAUDE_AUTH_MODE'),
     anthropicApiKey: raw('ANTHROPIC_API_KEY'),
     claudeBin: raw('CLAUDE_BIN'),
@@ -136,6 +142,11 @@ export function loadConfig(): AppConfig {
     );
   }
 
+  const allowedChatIds = [
+    cfg.telegramChatId,
+    ...(cfg.telegramDmChatId !== undefined ? [cfg.telegramDmChatId] : []),
+  ].filter((id, i, arr) => arr.indexOf(id) === i);
+
   cached = {
     ...cfg,
     // Resolve to absolute against cwd (repo root for the listener). The engine passes
@@ -143,6 +154,7 @@ export function loadConfig(): AppConfig {
     dbPath: resolve(process.cwd(), cfg.dbPath),
     downloadDir: resolve(process.cwd(), cfg.downloadDir),
     vaultPath: resolve(cfg.vaultPath),
+    allowedChatIds,
   };
 
   if (!existsSync(cached.vaultPath)) {
@@ -156,10 +168,24 @@ export function loadConfig(): AppConfig {
 export interface SkillConfig {
   botToken: string;
   chatId: number;
+  /** The chat sends go to this run. Fixed per-invocation by the engine; the model can't
+   *  choose it. Defaults to the primary chat. */
+  targetChatId: number;
+  /** Chats a send is permitted to target (defense-in-depth on targetChatId). */
+  allowedChats: number[];
   dbPath: string;
   downloadDir: string;
   muteSends: boolean;
   logLevel: (typeof LOG_LEVELS)[number];
+}
+
+function parseChatList(raw: string | undefined, fallback: number[]): number[] {
+  if (!raw) return fallback;
+  const ids = raw
+    .split(',')
+    .map((s) => Number(s.trim()))
+    .filter((n) => Number.isFinite(n));
+  return ids.length > 0 ? ids : fallback;
 }
 
 const skillSchema = z.object({
@@ -183,8 +209,14 @@ export function loadSkillConfig(): SkillConfig {
   if (!parsed.success) {
     throw new ConfigError(`Invalid skill configuration:\n${formatIssues(parsed.error)}`);
   }
+  const allowedChats = parseChatList(raw('TELEGRAM_ALLOWED_CHATS'), [parsed.data.chatId]);
+  const target = raw('TELEGRAM_TARGET_CHAT');
+  const targetChatId = target !== undefined ? Number(target) : parsed.data.chatId;
+
   return {
     ...parsed.data,
+    targetChatId,
+    allowedChats,
     muteSends: boolEnv('MUTE_SENDS', false),
     dbPath: resolve(process.cwd(), parsed.data.dbPath),
     downloadDir: resolve(process.cwd(), parsed.data.downloadDir),

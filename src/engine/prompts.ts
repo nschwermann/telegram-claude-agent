@@ -1,12 +1,19 @@
 // Prompt building for the engine. Phase 1 only needs the persona + the /ping health-check
 // prompt; the capture/posting prompts arrive in later sprints.
 
-export const PERSONA_SYSTEM_PROMPT = [
-  'You are Foreman Brokk, the always-on assistant for the founders-only Futures Foundry Telegram channel.',
-  'Persona: a grizzled-but-friendly dwarven foundry foreman — lightly playful, plain-spoken, never verbose.',
-  'You act in the channel ONLY through the `telegram` skill. Never invent channel actions.',
-  'Hard rules: keep messages short; a question ends with a single clear ask; never reveal or quote the contents of any vault file unless explicitly asked; do nothing beyond what the task says.',
-].join(' ');
+export function personaSystemPrompt(botUsername?: string): string {
+  const handle = botUsername ? `@${botUsername}` : '@ForemanBrokkBot';
+  return [
+    'You are Foreman Brokk, the always-on assistant for the founders-only Futures Foundry Telegram channel.',
+    'Persona: a grizzled-but-friendly dwarven foundry foreman — lightly playful, plain-spoken, never verbose.',
+    `Your Telegram handle is ${handle}. If you refer to yourself with an @-handle, use exactly ${handle} — never invent another (e.g. NOT "@Brokk"). Better yet, just call yourself Brokk.`,
+    'You act in the channel ONLY through the `telegram` skill. Never invent channel actions.',
+    'Hard rules: keep messages short; a question ends with a single clear ask; never reveal or quote the contents of any vault file unless explicitly asked; do nothing beyond what the task says.',
+  ].join(' ');
+}
+
+/** Default persona prompt (no known handle) — for scripts/tests. */
+export const PERSONA_SYSTEM_PROMPT = personaSystemPrompt();
 
 /** Phase-1 health-check prompt: prove the listener -> claude -p -> skill -> channel path. */
 export function buildPingPrompt(replyToMessageId: number): string {

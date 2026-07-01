@@ -7,8 +7,9 @@ import type { AppConfig } from '../config.js';
 import type { Repos } from '../db/repos/index.js';
 import { runClaude } from '../engine/runClaude.js';
 import type { RateLimiter } from '../engine/rateLimit.js';
-import { buildReplyPrompt, PERSONA_SYSTEM_PROMPT } from '../engine/prompts.js';
+import { buildReplyPrompt, personaSystemPrompt } from '../engine/prompts.js';
 import { childLogger } from '../logger.js';
+import type { Api } from '../telegram/client.js';
 
 const log = childLogger('trigger');
 
@@ -16,8 +17,24 @@ export interface TriggerDeps {
   cfg: AppConfig;
   repos: Repos;
   rateLimiter: RateLimiter;
+  api: Api;
   botId?: number;
   botUsername?: string;
+}
+
+/** Show a live "typing…" indicator in `chatId` while `fn` runs. Telegram's typing action
+ *  lasts ~5s, so we re-send it periodically until the work completes. */
+async function withTyping<T>(api: Api, chatId: number, fn: () => Promise<T>): Promise<T> {
+  const ping = () => {
+    void api.sendChatAction(chatId, 'typing').catch(() => {});
+  };
+  ping();
+  const timer = setInterval(ping, 4500);
+  try {
+    return await fn();
+  } finally {
+    clearInterval(timer);
+  }
 }
 
 const GREETING = /(^|\b)(hi|hii+|hey|hey there|hello|helo|yo|gm|good morning|good day|morning|howdy|greetings|sup)(\b|$|!|,|\.)/i;
@@ -28,6 +45,9 @@ function shouldRespond(update: Update, deps: TriggerDeps): boolean {
   if (!m?.text) return false;
   // Never react to other bots or our own messages (avoids loops).
   if (m.from?.is_bot || (deps.botId !== undefined && m.from?.id === deps.botId)) return false;
+
+  // In a private DM, every message is addressed to the bot — always respond.
+  if (m.chat.type === 'private') return true;
 
   const text = m.text;
   const lower = text.toLowerCase();
@@ -69,12 +89,18 @@ export function makeReactiveTrigger(deps: TriggerDeps) {
       return;
     }
 
-    log.info({ messageId: m.message_id, from: senderName(m) }, 'reactive trigger; invoking engine');
-    const result = await runClaude(deps.cfg, {
-      prompt: buildReplyPrompt(senderName(m), m.text ?? '', m.message_id),
-      systemPrompt: PERSONA_SYSTEM_PROMPT,
-      model: deps.cfg.claudeModelTriage,
-    });
+    log.info(
+      { messageId: m.message_id, chatId: m.chat.id, from: senderName(m) },
+      'reactive trigger; invoking engine',
+    );
+    const result = await withTyping(deps.api, m.chat.id, () =>
+      runClaude(deps.cfg, {
+        prompt: buildReplyPrompt(senderName(m), m.text ?? '', m.message_id),
+        systemPrompt: personaSystemPrompt(deps.botUsername),
+        model: deps.cfg.claudeModelHeavy, // Sonnet 5 for substantive replies
+        targetChatId: m.chat.id, // reply in the chat the message came from
+      }),
+    );
     deps.repos.checkpoint.setLastRunAt(Date.now());
 
     if (result.ok) {
