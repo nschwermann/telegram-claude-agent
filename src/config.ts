@@ -71,6 +71,7 @@ const appSchema = z.object({
   shadowMode: z.boolean(),
   mute: z.boolean(),
   muteSends: z.boolean(),
+  captureEnabled: z.boolean(),
   personalityLevel: z.coerce.number().int().min(0).max(3).default(2),
 
   // --- Thresholds / caps (Sprint 4; present so the schema is stable) ---
@@ -121,6 +122,7 @@ export function loadConfig(): AppConfig {
     shadowMode: boolEnv('SHADOW_MODE', true),
     mute: boolEnv('MUTE', false),
     muteSends: boolEnv('MUTE_SENDS', false),
+    captureEnabled: boolEnv('CAPTURE_ENABLED', false),
     personalityLevel: raw('PERSONALITY_LEVEL'),
     confidenceThreshold: raw('CONFIDENCE_THRESHOLD'),
     postsPerDayCap: raw('POSTS_PER_DAY_CAP'),

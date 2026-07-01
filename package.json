@@ -19,7 +19,8 @@
     "format:check": "prettier --check .",
     "db:init": "tsx src/scripts/initDb.ts",
     "chat-id": "tsx src/scripts/chatId.ts",
-    "trigger:ping": "tsx src/scripts/ping.ts"
+    "trigger:ping": "tsx src/scripts/ping.ts",
+    "capture:dryrun": "tsx src/scripts/captureDryRun.ts"
   },
   "dependencies": {
     "better-sqlite3": "^12.11.1",

@@ -1,10 +1,13 @@
 // Foundry Bot — listener entrypoint. Loads config, opens + migrates the DB, connects to
 // Telegram, and runs the always-on long-poll loop until a shutdown signal drains it.
+import type { Update } from 'grammy/types';
+import { makeCaptureHandler } from './capture/pipeline.js';
 import { ConfigError, loadConfig, type AppConfig } from './config.js';
 import { migrate } from './db/migrate.js';
 import { openDb } from './db/index.js';
 import { makeRepos } from './db/repos/index.js';
 import { RateLimiter } from './engine/rateLimit.js';
+import { Debouncer } from './listener/debounce.js';
 import { runLoop } from './listener/loop.js';
 import { createShutdownController } from './listener/shutdown.js';
 import { makeReactiveTrigger } from './listener/trigger.js';
@@ -53,8 +56,32 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
+  // One shared per-hour cap across reactive + capture, to protect the Claude budget.
   const rateLimiter = new RateLimiter(cfg.claudeCallsPerHour);
-  const onUpdates = makeReactiveTrigger({ cfg, repos, rateLimiter, api, botId, botUsername });
+  const reactive = makeReactiveTrigger({ cfg, repos, rateLimiter, api, botId, botUsername });
+
+  // Passive capture (debounce -> classify -> write to vault) is opt-in via CAPTURE_ENABLED
+  // and always shadow (never posts). Off by default so the merge doesn't touch the vault.
+  let debouncer: Debouncer<{ from: string | null; ts: number; text: string | null }> | undefined;
+  if (cfg.captureEnabled) {
+    const captureHandler = makeCaptureHandler({ cfg, repos, rateLimiter });
+    debouncer = new Debouncer(
+      { idleMs: cfg.debounceIdleMs, maxWaitMs: cfg.debounceMaxWaitMs, msgCap: cfg.debounceMsgCap },
+      (items) => captureHandler(items),
+    );
+    log.info({ shadowMode: cfg.shadowMode }, 'passive capture ENABLED (shadow — writes vault, no posts)');
+  }
+
+  const onUpdates = async (updates: Update[]): Promise<void> => {
+    await reactive(updates);
+    if (debouncer) {
+      for (const u of updates) {
+        const m = u.message;
+        if (!m?.text || m.from?.is_bot || m.from?.id === botId) continue;
+        debouncer.add({ from: m.from?.username ?? m.from?.first_name ?? null, ts: m.date, text: m.text });
+      }
+    }
+  };
 
   try {
     await runLoop({
@@ -67,6 +94,7 @@ async function main(): Promise<void> {
       onUpdates,
     });
   } finally {
+    debouncer?.stop();
     db.close();
     log.info('database closed; shutdown complete');
   }
