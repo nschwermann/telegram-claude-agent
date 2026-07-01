@@ -58,6 +58,16 @@ Still to do before capture goes live:
 - [ ] Google Calendar read (answer invite/availability questions; flag to DM).
 - [ ] Proactive DM nudges to Nathan for things needing his eyes.
 
+## Sprint 3.5 — Vault home & FF knowledge base (after Google testing)
+
+> Design agreed 2026-07-01 — see `docs/VAULT-HOME.md`. Give Brokk a scoped "home" in the
+> vault and let it read/build the FF knowledge base, enforced by the F10 boundary.
+
+- [ ] `vault` skill (read/resolve/search), F10-gated via `sourceBoundary.ts` — read-only first.
+- [ ] `Futures Foundry/CLAUDE.md` charter; answer "what do we know about X?" from the base.
+- [ ] Capture accretion writing into the FF-scoped set (shadow first).
+- [ ] Team roster via `telegram:`/`discord:` frontmatter on FF `memory/people/*.md`.
+
 ## Sprint 4 — Autonomous posting + personality (PRD Phase 4)
 
 - [ ] Insight/question generation + confidence scoring + guardrail checks (§5 incl. source boundary);
