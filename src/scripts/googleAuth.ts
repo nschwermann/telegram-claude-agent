@@ -2,6 +2,7 @@
 // read-only Calendar/Gmail/Drive scopes. Prereq: create a Google Cloud "Desktop app" OAuth
 // client, enable the Calendar/Gmail/Drive APIs, and put GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET
 // in .env. Then run this, open the printed URL, approve, and copy the refresh token into .env.
+import 'dotenv/config';
 import { createServer } from 'node:http';
 import { DEFAULT_REDIRECT_URI, GOOGLE_SCOPES, makeOAuthClient } from '../google/auth.js';
 

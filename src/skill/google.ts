@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import 'dotenv/config';
 // `foundry-google <command> [--flags]` — read-only Calendar / Gmail / Drive for the engine.
 // Prints ONE line of JSON to stdout; logs to stderr. Authenticates as Nathan via the stored
 // refresh token (read-only scopes). READ is broad; what reaches the GROUP is gated elsewhere
