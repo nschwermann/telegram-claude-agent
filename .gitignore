@@ -43,3 +43,4 @@ coverage/
 *.sqlite3
 *.db
 data/
+.env.brokk
