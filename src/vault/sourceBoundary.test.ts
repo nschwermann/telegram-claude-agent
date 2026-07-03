@@ -37,7 +37,9 @@ test('resolveShare: native by absolute path', () => {
 });
 
 test('resolveShare: native by studio frontmatter', () => {
-  const d = resolveShare(VAULT, 'memory/projects/Atlas.md', { studio: 'Futures Foundry' });
+  // Project notes now live under `Futures Foundry/` (native by path). The studio arm still
+  // covers an FF-owned note kept OUTSIDE that folder (e.g. a person strongly tied to FF).
+  const d = resolveShare(VAULT, 'People/Chris Lee.md', { studio: 'Futures Foundry' });
   assert.equal(d.shareable, true);
   assert.equal(d.reason, 'native:studio');
 });

@@ -147,3 +147,50 @@ export function writeTaskNote(
   const created = ensureFile(path, content);
   return { path, created };
 }
+
+// --- Foundry Bot Inbox (Brokk stages structured findings for the Scribe) ----------------
+// Schema: Futures Foundry/Projects/Foundry Bot/Inbox/_about.md. One file per item, dated,
+// create-only. Flat-scalar frontmatter for the F10 parser + the Scribe (studio/status).
+
+export type InboxEntryType = 'decision' | 'action' | 'doc' | 'insight' | 'gap' | 'followup';
+
+export function foundryBotInboxDir(vaultRoot: string): string {
+  return join(vaultRoot, 'Futures Foundry', 'Projects', 'Foundry Bot', 'Inbox');
+}
+
+export interface InboxEntryInput {
+  dateStr: string; // YYYY-MM-DD
+  type: InboxEntryType;
+  title: string; // drives the slug + the finding headline
+  body: string; // the finding, a sentence or two
+  sourceMsgs: string; // provenance ref → `source_msgs` (the leak-audit trail)
+  sourceBlock?: string; // optional quoted source for a `## Source` section
+}
+
+/** Stage one structured finding into the FF Inbox for the Scribe to ingest. Create-only
+ *  (dated `YYYY-MM-DD--<slug>.md`, numeric suffix on same-day collisions); never overwrites. */
+export function writeInboxEntry(vaultRoot: string, e: InboxEntryInput): { path: string } {
+  const dir = foundryBotInboxDir(vaultRoot);
+  const base = `${e.dateStr}--${slugify(e.title) || e.type}`;
+  let path = join(dir, `${base}.md`);
+  let n = 2;
+  while (existsSync(path)) path = join(dir, `${base}-${n++}.md`);
+  const lines = [
+    '---',
+    `type: ${e.type}`,
+    'area: futures-foundry',
+    'studio: Futures Foundry',
+    `created: ${e.dateStr}`,
+    'status: unprocessed',
+    `source_msgs: ${JSON.stringify(e.sourceMsgs)}`,
+    'tags: [foundry-bot, capture]',
+    '---',
+    '',
+    e.body,
+    '',
+  ];
+  if (e.sourceBlock) lines.push('## Source', '', e.sourceBlock, '');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path, lines.join('\n'));
+  return { path };
+}

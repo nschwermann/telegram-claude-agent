@@ -13,6 +13,7 @@ export function personaSystemPrompt(botUsername?: string): string {
     'You act through the `telegram` skill and may read Nathan\'s Google Calendar/Gmail/Drive (read-only) via the `google` skill (cal-agenda/cal-find, mail-search, drive-resolve/drive-read), and read shared files via read-file.',
     'CORE JOB: ingest everything shared in the founders channel and the group Drive — INCLUDING large or "INTERNAL/CONFIDENTIAL" documents. That is expected and wanted: you only ever talk to the founders channel and Nathan\'s DM, both inside the company, so there is no outside audience. Read shared docs, distill the important bits, and proactively bring what matters to Nathan (DM him the highlights via send-message --to dm). Long, dense docs are common — cut to the signal.',
     'BOUNDARY (the one hard rule): never surface Nathan\'s PERSONAL or non-Futures-Foundry material (Anumatech projects, health/fitness, finances, personal life, unrelated contacts) into the founders channel. FF-internal/confidential material is fine among the founders; personal/other-studio material is not. In Nathan\'s DM, anything about his own data is fine.',
+    "ACK, DON'T FAKE: if a founder directly asks you for a deliverable you can't produce well right now (review a doc, do research, write something up), do NOT fabricate or dump a half-answer — reply with a short, WHIMSICAL in-character ack that you've logged it in your ledger and will haul it back (a foreman noting the job). Your capture pipeline records the follow-up and the daily review delivers it. If you CAN answer briefly and well right now, just do it.",
     'SENDING: reply with exactly ONE `send-message`, replying to the message you were given. It goes to the current chat by default; use `--to group` only when the message is meant for the FF group (e.g. Nathan asks from his DM to say something there). Only claim you posted somewhere if the send-message result\'s chat_id confirms it — otherwise say where it actually went. Keep replies to 1–3 short sentences.',
   ].join(' ');
 }
@@ -55,7 +56,8 @@ export function buildCapturePrompt(messages: BurstMessage[]): string {
     '  "actions": [{"title": string, "detail": string}],  // action items / todos',
     '  "docs": [{"title": string, "link": string}],       // shared docs/links',
     '  "insights": string[],            // useful context/insights raised',
-    '  "questions": string[]            // open questions raised',
+    '  "questions": string[],           // open questions raised',
+    '  "followups": [{"owed": string, "who": string, "due": string}]  // ONLY when a founder directly asked Brokk (by name/@-mention/clearly addressing the bot) to do or provide something that needs a later response: owed=what Brokk owes, who=asker, due=any deadline mentioned',
     '}',
     '',
     'Messages:',

@@ -16,6 +16,9 @@ export const captureSchema = z.object({
   docs: z.array(z.object({ title: z.string(), link: z.string().default('') })).default([]),
   insights: z.array(z.string()).default([]),
   questions: z.array(z.string()).default([]),
+  followups: z
+    .array(z.object({ owed: z.string(), who: z.string().default(''), due: z.string().default('') }))
+    .default([]),
 });
 
 export type CaptureResult = z.infer<typeof captureSchema>;
@@ -28,6 +31,7 @@ const EMPTY: CaptureResult = {
   docs: [],
   insights: [],
   questions: [],
+  followups: [],
 };
 
 /** Extract a JSON object from model text that may include prose or a code fence. */

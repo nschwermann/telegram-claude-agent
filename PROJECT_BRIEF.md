@@ -1,14 +1,14 @@
 # Foundry Bot — Project Brief (handoff)
 
 > Snapshot generated at kickoff on 2026-06-30. The **brain** remains source of truth for status and
-> people — see `<VAULT_PATH>/memory/projects/Foundry Bot.md`.
+> people — see `<VAULT_PATH>/Futures Foundry/Projects/Foundry Bot.md`.
 > The **PRD** is the authoritative spec. This doc is your starting point as the building agent;
 > `docs/SPRINTS.md` tells you what to build first.
 
 - **Studio:** Futures Foundry
 - **Client:** Internal tooling (no external client)
 - **Repo:** `~/Workspace/foundry-bot`
-- **Canonical note:** `<VAULT_PATH>/memory/projects/Foundry Bot.md`
+- **Canonical note:** `<VAULT_PATH>/Futures Foundry/Projects/Foundry Bot.md`
 - **Full PRD (authoritative spec):** `<VAULT_PATH>/Futures Foundry/Projects/Foundry Bot/PRD — Foundry Telegram Bot.md`
 - **Source-scope rules:** `<VAULT_PATH>/Futures Foundry/Projects/Foundry Bot/Source Scope & Labeling Guidelines.md`
 

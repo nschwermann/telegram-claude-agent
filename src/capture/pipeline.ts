@@ -47,6 +47,7 @@ export function makeCaptureHandler(deps: CaptureDeps) {
     const { notesWritten, wroteAnything } = writeCaptureToVault(deps.cfg.vaultPath, result, {
       dateStr,
       timeStr,
+      sources: messages,
     });
 
     for (const n of notesWritten) {

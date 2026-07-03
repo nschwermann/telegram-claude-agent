@@ -1,6 +1,6 @@
 import type { DB } from '../index.js';
 
-export type NoteKind = 'decision' | 'action' | 'doc' | 'log';
+export type NoteKind = 'decision' | 'action' | 'doc' | 'log' | 'inbox';
 
 export interface NoteWrittenInput {
   path: string;

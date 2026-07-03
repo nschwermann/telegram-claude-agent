@@ -2,6 +2,15 @@
 
 **Status:** design agreed 2026-07-01; **implement after the Google integration is tested.**
 
+> **Update 2026-07-01 — Brain restructure (Phase 1) landed** (general vault work, external to this repo).
+> The vault is now "the Brain" on a Karpathy **raw→wiki→schema** model. Concretely for this project:
+> Brokk's **`Futures Foundry/CLAUDE.md` charter** and **Inbox** (`Futures Foundry/Projects/Foundry Bot/Inbox/`
+> + `_processed/`, with an entry schema) now **exist**. The **Librarian is split into Scribe (ingest) +
+> Bookkeeper (lint)** — see the vault's `_system/Agents.md`. Structure / agent-roster / conventions live in
+> the vault (`CLAUDE.md`, `_system/`); this doc remains the repo-side plan for the code (the `vault`
+> read-skill, Inbox staging, wiring). The hard code anchors below are unchanged. Machine credentials/infra
+> now live in a global **`ops` skill** (`~/.claude/ops/`), not the vault.
+
 ## The brain (as-is)
 Nathan's Obsidian vault is two layers:
 - **`memory/` = knowledge layer** (cross-studio): `people/`, `projects/` (canonical `[[Name]]`
@@ -47,7 +56,7 @@ git-backed.
 
 **2. The Librarian (scheduled curator, smarter model, FULL vault access):** runs on a timer,
 processes the Inbox and keeps the vault clean:
-- Integrate each inbox entry into the right note (append decisions to `memory/projects/<FF>.md`,
+- Integrate each inbox entry into the right note (append decisions to `Futures Foundry/Projects/<FF>.md`,
   create/flag `memory/people/<Name>.md` with `ff_share`, spin up `Tasks/` notes per SOP, file
   docs under the project folder).
 - Fix/dedupe/update `[[wikilinks]]`, keep structure tidy.
@@ -60,23 +69,28 @@ The Librarian is trusted + git-backed, so it's not F10-jailed for *reads* (it or
 whole vault) — but it still only *shares* FF material outward. Cadence + model are decisions
 below.
 
-## Version history (git safety net)
-An extra, revertible history layer on top of iCloud — so an agent mistake is undoable.
-- **Recommended:** a git repo whose **git-dir lives OUTSIDE iCloud** (e.g.
-  `~/vault-history.git`) with **work-tree = the vault**
-  (`git --git-dir=~/vault-history.git --work-tree="<vault>" …`). Keeps `.git` off iCloud (no
-  sync/corruption risk from multiple devices touching `.git`), while snapshotting the real
-  vault files. Revert = check a file/commit back into the vault.
-- Commit triggers: on a timer (catches Brokk's inbox + any manual edits) **and** before/after
-  every Librarian run (so each curation is an atomic, revertible checkpoint).
-- Alternatives: the Obsidian Git community plugin (simple, but puts `.git` in the iCloud
-  vault); or a periodic `rsync`+commit mirror. All meet the goal; the external git-dir is the
-  cleanest.
+## Version history (git safety net) — DONE ✓ (2026-07-01)
+Built and running as **general vault maintenance, external to this project** — it is
+bot-agnostic by design (this repo, the future Librarian, and any other tool all sit on top of
+it). It does **not** live in this repo and contains no reference to Brokk/the bot.
+
+- **Location:** `~/.vault-history/` (scripts + `README.md`); git-dir `~/.vault-history/repo.git`
+  lives **outside iCloud**, work-tree = the whole vault. Obsidian/iCloud never see a `.git`.
+- **Scope:** whole vault, **local-only** — no remote is ever configured and a `pre-push` hook
+  hard-fails. Excludes `.obsidian/`, macOS/iCloud noise, and nested repos (auto-detected).
+- **Cadence:** a LaunchAgent (`com.local.vault-history`) snapshots every **15 min**; fully
+  decoupled from any process. `commit.sh` self-heals a stale `index.lock` from a killed run.
+- **Use:** `vault-history log | changed | diff | snapshot | restore <commit> <path>`.
+  Revert = `vault-history restore <commit> "<path>"`.
+
+The Librarian doesn't need its own git plumbing — the timer already snapshots every change; it
+just curates and lets the next snapshot record it. See `~/.vault-history/README.md`.
 
 ## Home operating manual
-Add **`Futures Foundry/CLAUDE.md`** — Brokk's charter (loaded when the engine's cwd/context is
-FF): home folder, F10 scope, capture conventions, tone, "pointers not duplication." (Today only
-the vault root `CLAUDE.md` + `memory/` exist; there's no FF-folder one yet.)
+**`Futures Foundry/CLAUDE.md`** — Brokk's charter (loaded when the engine's cwd/context is
+FF): home folder, F10 scope, capture conventions, tone, "pointers not duplication."
+✅ **Created 2026-07-01** as Phase 1 of the Brain restructure (alongside the vault root `CLAUDE.md`
+schema + `_system/`).
 
 ## Team roster (folds in #3)
 Add `telegram:` / `discord:` (+ existing `ff_share`) frontmatter to FF `memory/people/*.md`
@@ -84,7 +98,7 @@ notes — single source of truth. Brokk builds the who's-who from those via the 
 separate roster note to maintain.
 
 ## Phasing (after Google testing)
-1. **Git history layer** — set it up FIRST, before any agent writes to the vault (safety net).
+1. **Git history layer** — ✅ DONE (external, general; see section above). Safety net is live.
 2. `vault` **read skill** (read + resolve + search, F10-gated) + tests; add to the engine
    allowlist. `Futures Foundry/CLAUDE.md` charter → Brokk answers "what do we know about X?".
 3. **Brokk Inbox staging** — capture writes structured findings/recommendations to the Inbox
@@ -94,11 +108,14 @@ separate roster note to maintain.
 5. Roster: `telegram:`/`discord:` on FF people notes; Brokk resolves names ↔ handles.
 
 ## Open items / decisions
-- **Git location:** external git-dir + vault work-tree (recommended) vs Obsidian Git plugin
-  (in-vault `.git`) vs rsync mirror.
+- **Git location:** ✅ RESOLVED — external git-dir + whole-vault work-tree, local-only, timer
+  snapshots (see "Version history" above). Obsidian Git plugin was rejected (iCloud corrupts an
+  in-vault `.git`); rsync mirror rejected (lag, no benefit over the external git-dir).
 - **Librarian cadence:** nightly, hourly-if-inbox-nonempty, or on-demand.
 - **Librarian model:** Opus (best curation) vs Sonnet (cheaper).
 - Inbox entry schema (fields the Librarian needs to integrate reliably).
 - Wikilink resolution when a name is ambiguous — default to the FF-scoped match; deny/ask if none.
 - Whether `vault-search` also covers `Tasks/` (FF tasks) and the Foreman's Log.
-- Naming: the Librarian could be a second dwarven persona (e.g. a Scribe/Loremaster) — TBD.
+- Naming: ✅ **resolved** — the Librarian is split into **Scribe** (ingest: raw/Inbox → wiki) +
+  **Bookkeeper** (lint: fix links, flag stale/contradictions, surface cross-domain connections). Roster +
+  scopes in the vault's `_system/Agents.md`.

@@ -17,7 +17,7 @@ lives at:
 ```
 
 For this project specifically:
-- **Canonical note:** `<VAULT_PATH>/memory/projects/Foundry Bot.md`
+- **Canonical note:** `<VAULT_PATH>/Futures Foundry/Projects/Foundry Bot.md`
 - **Work doc / full PRD:** `<VAULT_PATH>/Futures Foundry/Projects/Foundry Bot/PRD — Foundry Telegram Bot.md`
 - **Source-scope rules:** `<VAULT_PATH>/Futures Foundry/Projects/Foundry Bot/Source Scope & Labeling Guidelines.md`
 

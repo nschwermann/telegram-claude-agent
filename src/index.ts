@@ -77,8 +77,17 @@ async function main(): Promise<void> {
     if (debouncer) {
       for (const u of updates) {
         const m = u.message;
-        if (!m?.text || m.from?.is_bot || m.from?.id === botId) continue;
-        debouncer.add({ from: m.from?.username ?? m.from?.first_name ?? null, ts: m.date, text: m.text });
+        if (!m || m.from?.is_bot || m.from?.id === botId) continue;
+        // Capture text, captioned media, and bare file/photo drops (a file dropped in the
+        // channel should always land in the Inbox — even with no caption).
+        const text =
+          m.text ??
+          m.caption ??
+          (m.document ? `[shared a file: ${m.document.file_name ?? 'document'}]` : undefined) ??
+          (m.photo ? '[shared a photo]' : undefined) ??
+          null;
+        if (!text) continue;
+        debouncer.add({ from: m.from?.username ?? m.from?.first_name ?? null, ts: m.date, text });
       }
     }
   };

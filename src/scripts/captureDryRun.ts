@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { classifyBurst, makeCaptureRunner } from '../capture/classify.js';
 import { writeCaptureToVault } from '../capture/writeCapture.js';
 import { loadConfig } from '../config.js';
-import { foremanLogPath } from '../vault/writer.js';
+import { foremanLogPath, foundryBotInboxDir } from '../vault/writer.js';
 
 const cfg = loadConfig();
 const scratch = mkdtempSync(join(tmpdir(), 'foundry-dryrun-'));
@@ -19,6 +19,7 @@ const sample = [
   { from: 'jordan', ts: 1782860120, text: 'I shared the draft deck here: https://drive.google.com/file/d/abc123/view' },
   { from: 'alex', ts: 1782860180, text: 'Decision: we demo the live sandbox, not slides. Nathan can you prep it by Thursday EOD?' },
   { from: 'jordan', ts: 1782860240, text: 'Open question — do we loop in Robin Hayes on this or keep it internal for now?' },
+  { from: 'alex', ts: 1782860300, text: '@ForemanBrokkBot can you review the deck and send me your feedback before the July 8 meeting?' },
 ];
 
 console.log(`Scratch vault: ${scratch}\n`);
@@ -29,7 +30,7 @@ console.log('=== classification ===');
 console.log(JSON.stringify(result, null, 2));
 
 const dateStr = '2026-06-30';
-const written = writeCaptureToVault(scratch, result, { dateStr, timeStr: '14:30' });
+const written = writeCaptureToVault(scratch, result, { dateStr, timeStr: '14:30', sources: sample });
 console.log('\n=== notes written ===');
 console.log(JSON.stringify(written, null, 2));
 
@@ -40,14 +41,14 @@ try {
   console.log('(none written — burst not worth capturing)');
 }
 
-const tasksDir = join(scratch, 'Tasks');
+const inboxDir = foundryBotInboxDir(scratch);
 try {
-  for (const f of readdirSync(tasksDir)) {
-    console.log(`=== Tasks/${f} ===`);
-    console.log(readFileSync(join(tasksDir, f), 'utf8'));
+  for (const f of readdirSync(inboxDir)) {
+    console.log(`=== Inbox/${f} ===`);
+    console.log(readFileSync(join(inboxDir, f), 'utf8'));
   }
 } catch {
-  /* no tasks */
+  /* no inbox entries */
 }
 
 process.exit(0);

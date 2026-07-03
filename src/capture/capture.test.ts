@@ -62,7 +62,7 @@ test('writeCaptureToVault: nothing written when not worth capturing', () => {
   try {
     const r = writeCaptureToVault(
       root,
-      { worthCapturing: false, summary: '', decisions: [], actions: [], docs: [], insights: [], questions: [] },
+      { worthCapturing: false, summary: '', decisions: [], actions: [], docs: [], insights: [], questions: [], followups: [] },
       { dateStr: '2026-06-30', timeStr: '09:00' },
     );
     assert.equal(r.wroteAnything, false);
@@ -72,7 +72,7 @@ test('writeCaptureToVault: nothing written when not worth capturing', () => {
   }
 });
 
-test('writeCaptureToVault: writes log, task notes, and review items', () => {
+test('writeCaptureToVault: writes log, review items, and Inbox entries', () => {
   const root = tmpVault();
   try {
     const r = writeCaptureToVault(
@@ -85,8 +85,13 @@ test('writeCaptureToVault: writes log, task notes, and review items', () => {
         docs: [{ title: 'API deck', link: 'https://drive.google.com/x' }],
         insights: ['Northwind wants sandbox access first'],
         questions: ['Who owns the sandbox creds?'],
+        followups: [{ owed: 'Give Alex feedback on the meeting notes', who: 'alex', due: 'before July 8' }],
       },
-      { dateStr: '2026-06-30', timeStr: '14:30' },
+      {
+        dateStr: '2026-06-30',
+        timeStr: '14:30',
+        sources: [{ from: 'alex', ts: 1782860000, text: 'here is the API deck' }],
+      },
     );
     assert.equal(r.wroteAnything, true);
 
@@ -99,12 +104,28 @@ test('writeCaptureToVault: writes log, task notes, and review items', () => {
     // review-queue items must be under the review section, not Activity
     assert.ok(log.indexOf('## For Nathan') < log.indexOf('draft insight'));
 
-    // task note created
-    const taskNote = r.notesWritten.find((n) => n.kind === 'action');
-    assert.ok(taskNote, 'task note recorded');
-    const taskContent = readFileSync(taskNote!.path, 'utf8');
-    assert.ok(taskContent.includes('# Prep API demo'));
-    assert.ok(taskContent.includes('tags: [task]'));
+    // One Inbox entry per item (decision + action + doc + insight + question + followup = 6).
+    const inbox = r.notesWritten.filter((n) => n.kind === 'inbox');
+    assert.equal(inbox.length, 6, 'one Inbox entry per item');
+    // The followup is the tracked commitment (the Scribe registers it into Follow-ups.md).
+    const followupEntry = inbox.find((n) => readFileSync(n.path, 'utf8').includes('type: followup'));
+    assert.ok(followupEntry, 'followup Inbox entry written');
+    assert.ok(readFileSync(followupEntry!.path, 'utf8').includes('Owed to:'), 'followup names who is owed');
+    // Brokk writes only Foreman's Log + Inbox — never Tasks/ directly (the Scribe makes tasks).
+    assert.ok(
+      r.notesWritten.every((n) => n.kind === 'log' || n.kind === 'inbox'),
+      'only log + inbox kinds',
+    );
+
+    // Inbox entries carry the Scribe / F10 schema (flat scalars) + provenance.
+    const actionEntry = inbox.find((n) => readFileSync(n.path, 'utf8').includes('type: action'));
+    assert.ok(actionEntry, 'action Inbox entry written');
+    const content = readFileSync(actionEntry!.path, 'utf8');
+    assert.ok(content.includes('status: unprocessed'), 'status flat scalar');
+    assert.ok(content.includes('studio: Futures Foundry'), 'studio flat scalar for F10');
+    assert.ok(content.includes('source_msgs:'), 'provenance recorded');
+    assert.ok(content.includes('Prep API demo'), 'finding body present');
+    assert.ok(content.includes('> **alex:**'), 'source quote present');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
