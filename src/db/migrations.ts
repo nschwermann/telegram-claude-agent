@@ -99,4 +99,22 @@ CREATE TABLE review_items (
   updated_at  INTEGER NOT NULL
 );`,
   },
+  {
+    version: 4,
+    name: 'notes-written-allow-inbox',
+    // The capture pipeline writes Inbox staging notes with kind='inbox' (see writeCapture.ts),
+    // but v1's CHECK omitted it — every Inbox write threw SQLITE_CONSTRAINT_CHECK and crashed
+    // the process mid-burst. SQLite can't ALTER a CHECK, so rebuild the table with 'inbox' added.
+    up: `CREATE TABLE notes_written_new (
+  id                INTEGER PRIMARY KEY AUTOINCREMENT,
+  path              TEXT NOT NULL,
+  kind              TEXT NOT NULL CHECK (kind IN ('decision','action','doc','log','inbox')),
+  source_message_id INTEGER,
+  ts                INTEGER NOT NULL DEFAULT (unixepoch())
+);
+INSERT INTO notes_written_new (id, path, kind, source_message_id, ts)
+  SELECT id, path, kind, source_message_id, ts FROM notes_written;
+DROP TABLE notes_written;
+ALTER TABLE notes_written_new RENAME TO notes_written;`,
+  },
 ];
