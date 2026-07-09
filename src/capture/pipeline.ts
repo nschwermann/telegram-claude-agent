@@ -1,53 +1,150 @@
-// Shadow-mode capture pipeline: burst -> classify (engine) -> write to vault -> audit.
-// NEVER posts to the channel. This is built and tested but intentionally NOT wired into the
-// live listener yet — enabling capture writes real notes into Nathan's vault, so it waits
-// for his review (see docs/SPRINTS.md). To enable, feed group messages to a Debouncer whose
-// onFlush is makeCaptureHandler(...).onBurst.
+// Shadow-mode capture pipeline: burst -> ingest documents -> classify (engine) -> write to
+// vault -> audit. NEVER posts to the channel.
+//
+// Two independent halves, in this order:
+//   1. Document ingestion is MECHANICAL — every file dropped in the channel is downloaded,
+//      its text extracted, and one Inbox `doc` entry written with the contents. No engine, no
+//      rate limit, and no dependence on the classifier: a file always lands in the Inbox, even
+//      if the surrounding chatter is judged not worth capturing. The Scribe processes it later.
+//   2. Classification is the engine call (Haiku, rate-limited) that turns the burst's *text*
+//      into decisions/actions/insights. It sees excerpts of the ingested documents so it can
+//      ground what it extracts.
 import type { AppConfig } from '../config.js';
 import type { Repos } from '../db/repos/index.js';
+import { ingestTelegramFile } from '../documents/ingest.js';
 import type { RateLimiter } from '../engine/rateLimit.js';
-import type { BurstMessage } from '../engine/prompts.js';
+import type { BurstAttachment, BurstMessage, CaptureDoc } from '../engine/prompts.js';
 import { childLogger } from '../logger.js';
+import type { Api } from '../telegram/client.js';
 import { classifyBurst, makeCaptureRunner, type EngineRunner } from './classify.js';
-import { writeCaptureToVault } from './writeCapture.js';
+import { writeCaptureToVault, writeIngestedDocs, type IngestedDoc } from './writeCapture.js';
 
 const log = childLogger('capture');
+
+/** Download + extract one attachment. Returns null when the file can't be retrieved at all
+ *  (oversize / gone); an extraction failure still yields a doc (text: null) so it gets filed. */
+export type DocIngestor = (att: BurstAttachment) => Promise<IngestedDoc | null>;
 
 export interface CaptureDeps {
   cfg: AppConfig;
   repos: Repos;
   rateLimiter: RateLimiter;
+  /** Telegram API — used to build the default document ingestor. */
+  api?: Api;
   /** Override the engine runner (tests). Defaults to Haiku via makeCaptureRunner. */
   runner?: EngineRunner;
+  /** Override document ingestion (tests). Defaults to Telegram download + extract. */
+  ingest?: DocIngestor;
   /** Injectable clock for deterministic dating (tests). Defaults to new Date(). */
   now?: () => Date;
 }
 
+function makeDefaultIngestor(deps: CaptureDeps): DocIngestor | undefined {
+  const { api, cfg, repos } = deps;
+  if (!api) return undefined;
+  return async (att) => {
+    const r = await ingestTelegramFile(
+      api,
+      { botToken: cfg.telegramBotToken, downloadDir: cfg.downloadDir },
+      repos,
+      { fileId: att.fileId, fileName: att.fileName, mime: att.mime },
+    );
+    if (r.ok) {
+      return {
+        fileId: r.fileId,
+        name: r.name,
+        mime: r.mime,
+        bytes: r.bytes,
+        localPath: r.localPath,
+        text: r.text,
+      };
+    }
+    if (r.reason === 'extract_failed') {
+      // Downloaded but unreadable — still file it; the entry points at the real file on disk.
+      return {
+        fileId: r.fileId,
+        name: r.name,
+        mime: r.mime,
+        bytes: r.bytes,
+        localPath: r.localPath,
+        text: null,
+        extractError: r.detail,
+      };
+    }
+    log.warn({ fileId: att.fileId, name: att.fileName, reason: r.reason }, 'document download failed');
+    return null;
+  };
+}
+
 export function makeCaptureHandler(deps: CaptureDeps) {
   const runner = deps.runner ?? makeCaptureRunner(deps.cfg);
+  const ingestDoc = deps.ingest ?? makeDefaultIngestor(deps);
   const clock = deps.now ?? (() => new Date());
 
   return async function onBurst(messages: BurstMessage[]): Promise<void> {
     if (messages.length === 0) return;
-    if (!deps.rateLimiter.tryAcquire()) {
-      log.warn({ perHour: deps.cfg.claudeCallsPerHour }, 'rate-capped; skipping capture burst');
-      return;
-    }
-
-    const result = await classifyBurst(messages, runner);
-    if (!result.worthCapturing) {
-      log.info({ count: messages.length }, 'burst not worth capturing');
-      return;
-    }
 
     const d = clock();
     const dateStr = d.toISOString().slice(0, 10);
     const timeStr = d.toTimeString().slice(0, 5);
+    const sources = messages.map((m) => ({ from: m.from, ts: m.ts, text: m.text }));
+
+    // 1. Ingest every document in the burst — unconditional, no engine, no rate limit.
+    const attachments = messages.flatMap((m) => m.attachments ?? []);
+    const ingested: IngestedDoc[] = [];
+    if (attachments.length > 0 && !ingestDoc) {
+      log.warn({ count: attachments.length }, 'attachments present but no document ingestor configured');
+    }
+    for (const att of attachments) {
+      if (!ingestDoc) break;
+      try {
+        const doc = await ingestDoc(att);
+        if (doc) ingested.push(doc);
+      } catch (err) {
+        log.error(
+          { fileId: att.fileId, err: err instanceof Error ? err.message : String(err) },
+          'document ingestion threw; continuing',
+        );
+      }
+    }
+
+    if (ingested.length > 0) {
+      const docNotes = writeIngestedDocs(deps.cfg.vaultPath, ingested, { dateStr, timeStr, sources });
+      for (const n of docNotes) {
+        deps.repos.notesWritten.insert({ path: n.path, kind: n.kind });
+        deps.repos.documents.setSummaryPath(n.fileId, n.path);
+      }
+      deps.repos.checkpoint.setLastRunAt(Date.now());
+      log.info(
+        { docs: ingested.length, unreadable: ingested.filter((x) => x.text === null).length },
+        'documents ingested to Inbox',
+      );
+    }
+
+    // 2. Classify the burst's text (the expensive part — this is what the rate limit guards).
+    if (!deps.rateLimiter.tryAcquire()) {
+      log.warn(
+        { perHour: deps.cfg.claudeCallsPerHour, docsIngested: ingested.length },
+        'rate-capped; skipping classification (any documents were still ingested)',
+      );
+      return;
+    }
+
+    const captureDocs: CaptureDoc[] = ingested
+      .filter((x): x is IngestedDoc & { text: string } => x.text !== null)
+      .map((x) => ({ name: x.name, text: x.text }));
+
+    const result = await classifyBurst(messages, runner, captureDocs);
+    if (!result.worthCapturing) {
+      log.info({ count: messages.length, docsIngested: ingested.length }, 'burst not worth capturing');
+      return;
+    }
 
     const { notesWritten, wroteAnything } = writeCaptureToVault(deps.cfg.vaultPath, result, {
       dateStr,
       timeStr,
-      sources: messages,
+      sources,
+      ingestedDocNames: ingested.map((x) => x.name),
     });
 
     for (const n of notesWritten) {
@@ -56,7 +153,7 @@ export function makeCaptureHandler(deps: CaptureDeps) {
     deps.repos.checkpoint.setLastRunAt(Date.now());
 
     log.info(
-      { notes: notesWritten.length, actions: result.actions.length, wroteAnything },
+      { notes: notesWritten.length, actions: result.actions.length, docs: ingested.length, wroteAnything },
       'capture written (shadow mode — nothing posted)',
     );
   };

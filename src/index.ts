@@ -6,6 +6,7 @@ import { ConfigError, loadConfig, type AppConfig } from './config.js';
 import { migrate } from './db/migrate.js';
 import { openDb } from './db/index.js';
 import { makeRepos } from './db/repos/index.js';
+import type { BurstAttachment, BurstMessage } from './engine/prompts.js';
 import { RateLimiter } from './engine/rateLimit.js';
 import { Debouncer } from './listener/debounce.js';
 import { runLoop } from './listener/loop.js';
@@ -62,9 +63,9 @@ async function main(): Promise<void> {
 
   // Passive capture (debounce -> classify -> write to vault) is opt-in via CAPTURE_ENABLED
   // and always shadow (never posts). Off by default so the merge doesn't touch the vault.
-  let debouncer: Debouncer<{ from: string | null; ts: number; text: string | null }> | undefined;
+  let debouncer: Debouncer<BurstMessage> | undefined;
   if (cfg.captureEnabled) {
-    const captureHandler = makeCaptureHandler({ cfg, repos, rateLimiter });
+    const captureHandler = makeCaptureHandler({ cfg, repos, rateLimiter, api });
     debouncer = new Debouncer(
       { idleMs: cfg.debounceIdleMs, maxWaitMs: cfg.debounceMaxWaitMs, msgCap: cfg.debounceMsgCap },
       (items) => captureHandler(items),
@@ -87,7 +88,23 @@ async function main(): Promise<void> {
           (m.photo ? '[shared a photo]' : undefined) ??
           null;
         if (!text) continue;
-        debouncer.add({ from: m.from?.username ?? m.from?.first_name ?? null, ts: m.date, text });
+        // Documents ride along so the pipeline can download + extract them. Photos are left as
+        // the text placeholder above — the extractor has nothing to say about a JPEG.
+        const attachments: BurstAttachment[] = m.document
+          ? [
+              {
+                fileId: m.document.file_id,
+                fileName: m.document.file_name ?? null,
+                mime: m.document.mime_type ?? null,
+              },
+            ]
+          : [];
+        debouncer.add({
+          from: m.from?.username ?? m.from?.first_name ?? null,
+          ts: m.date,
+          text,
+          attachments,
+        });
       }
     }
   };

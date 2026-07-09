@@ -23,10 +23,19 @@ export class DocumentsRepo {
            mime         = excluded.mime,
            sha          = excluded.sha,
            local_path   = excluded.local_path,
-           summary_path = excluded.summary_path,
+           -- Keep a summary_path already recorded: re-downloading a file (which always
+           -- passes summary_path=null) must not erase the Inbox entry it was ingested to.
+           summary_path = COALESCE(excluded.summary_path, documents.summary_path),
            bytes        = excluded.bytes`,
       )
       .run(d);
+  }
+
+  /** Point a document at the Inbox entry its contents were ingested into. */
+  setSummaryPath(fileId: string, summaryPath: string): void {
+    this.db
+      .prepare('UPDATE documents SET summary_path = ? WHERE file_id = ?')
+      .run(summaryPath, fileId);
   }
 
   getByFileId(fileId: string): DocumentRow | undefined {

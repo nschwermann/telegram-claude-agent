@@ -10,12 +10,41 @@
 import {
   appendActivity,
   appendReviewItem,
+  slugify,
   writeInboxEntry,
   type InboxEntryType,
 } from '../vault/writer.js';
 import type { CaptureResult } from './classify.js';
 
 export type WrittenKind = 'log' | 'inbox';
+
+/** A document from the burst that the pipeline downloaded. `text` is null when extraction
+ *  failed — we still file an entry, because the file is on disk and a human can open it. */
+export interface IngestedDoc {
+  fileId: string;
+  name: string;
+  mime: string | null;
+  bytes: number;
+  localPath: string;
+  text: string | null;
+  extractError?: string;
+}
+
+/** Cap the contents embedded in an Inbox entry. The file itself stays on disk at `localPath`,
+ *  so nothing is lost — this only keeps a single note from becoming unreadable. */
+export const INBOX_DOC_MAX_CHARS = 60_000;
+
+function humanBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** Pick a fence longer than any backtick run in the body, so extracted text can't break out. */
+function fenceFor(body: string): string {
+  const longest = Math.max(0, ...[...body.matchAll(/`+/g)].map((m) => m[0].length));
+  return '`'.repeat(Math.max(3, longest + 1));
+}
 
 export interface SourceMsg {
   from: string | null;
@@ -33,6 +62,20 @@ export interface WriteOpts {
   timeStr: string; // HH:MM
   /** The burst's raw messages — provenance for each Inbox entry (leak-audit trail). */
   sources?: SourceMsg[];
+  /** File names already filed by writeIngestedDocs, so the classifier's `docs[]` doesn't
+   *  duplicate them as content-less filename stubs. */
+  ingestedDocNames?: string[];
+}
+
+/** Does a classifier `doc` title just name a file we already filed with its full contents? */
+function namesIngestedDoc(title: string, ingested: string[]): boolean {
+  const t = slugify(title);
+  if (!t) return false;
+  return ingested.some((name) => {
+    const full = slugify(name);
+    const stem = slugify(name.replace(/\.[^.]+$/, ''));
+    return t === full || t === stem || (stem.length > 6 && t.includes(stem));
+  });
 }
 
 /** Build the provenance reference + an optional quoted source block from the burst. */
@@ -49,6 +92,67 @@ function sourceRef(opts: WriteOpts): { line: string; block?: string } {
   return { line, block };
 }
 
+/** File one Inbox `doc` entry per document dropped in the channel, carrying its extracted
+ *  contents. Runs on EVERY burst that has attachments — independent of whether the classifier
+ *  judged the surrounding chatter worth capturing. The Scribe distils these into FF notes. */
+export function writeIngestedDocs(
+  vaultRoot: string,
+  docs: IngestedDoc[],
+  opts: WriteOpts,
+): { path: string; kind: WrittenKind; fileId: string }[] {
+  const src = sourceRef(opts);
+  const written: { path: string; kind: WrittenKind; fileId: string }[] = [];
+
+  for (const doc of docs) {
+    const meta = [
+      `- **File:** \`${doc.name}\``,
+      `- **Type:** ${doc.mime ?? 'unknown'} · ${humanBytes(doc.bytes)}`,
+      `- **Local copy:** \`${doc.localPath}\``,
+    ];
+
+    let contents: string[];
+    if (doc.text === null) {
+      contents = [
+        '## Document contents',
+        '',
+        `> [!warning] Text could not be extracted — ${doc.extractError ?? 'unknown reason'}`,
+        '> The file is downloaded at the local copy path above; open it directly.',
+      ];
+    } else {
+      const truncated = doc.text.length > INBOX_DOC_MAX_CHARS;
+      const body = doc.text.slice(0, INBOX_DOC_MAX_CHARS);
+      const fence = fenceFor(body);
+      contents = [
+        '## Document contents',
+        '',
+        ...(truncated
+          ? [`> [!note] Truncated to ${INBOX_DOC_MAX_CHARS} of ${doc.text.length} characters — full text is at the local copy above.`, '']
+          : []),
+        `${fence}text`,
+        body,
+        fence,
+      ];
+    }
+
+    const { path } = writeInboxEntry(vaultRoot, {
+      dateStr: opts.dateStr,
+      type: 'doc',
+      title: doc.name,
+      body: [
+        `\`${doc.name}\` — shared in the Futures Foundry channel on ${opts.dateStr}.`,
+        '',
+        ...meta,
+        '',
+        ...contents,
+      ].join('\n'),
+      sourceMsgs: src.line,
+      sourceBlock: src.block,
+    });
+    written.push({ path, kind: 'inbox', fileId: doc.fileId });
+  }
+  return written;
+}
+
 export function writeCaptureToVault(
   vaultRoot: string,
   result: CaptureResult,
@@ -57,10 +161,16 @@ export function writeCaptureToVault(
   const notesWritten: CaptureWriteResult['notesWritten'] = [];
   if (!result.worthCapturing) return { notesWritten, wroteAnything: false };
 
+  // Documents dropped in the channel are filed separately (writeIngestedDocs) with their full
+  // contents; drop the classifier's bare mention of them so we don't file a duplicate stub.
+  const ingestedNames = opts.ingestedDocNames ?? [];
+  const classifierDocs = result.docs.filter((d) => !namesIngestedDoc(d.title, ingestedNames));
+
   // 1. Foreman's Log activity block — Brokk's own timeline of the burst.
   const activity: string[] = [`- ${opts.timeStr} — ${result.summary || 'captured channel activity'}`];
   for (const d of result.decisions) activity.push(`    - decision: ${d}`);
-  for (const doc of result.docs) activity.push(`    - doc: ${doc.title}${doc.link ? ` — ${doc.link}` : ''}`);
+  for (const name of ingestedNames) activity.push(`    - doc ingested: ${name}`);
+  for (const doc of classifierDocs) activity.push(`    - doc: ${doc.title}${doc.link ? ` — ${doc.link}` : ''}`);
   for (const a of result.actions) activity.push(`    - action: ${a.title}`);
   const logPath = appendActivity(vaultRoot, opts.dateStr, activity.join('\n'));
   notesWritten.push({ path: logPath, kind: 'log' });
@@ -78,7 +188,7 @@ export function writeCaptureToVault(
       title: a.title,
       body: a.detail ? `${a.title}\n\n${a.detail}` : a.title,
     })),
-    ...result.docs.map((doc) => ({
+    ...classifierDocs.map((doc) => ({
       type: 'doc' as const,
       title: doc.title,
       body: doc.link ? `${doc.title} — ${doc.link}` : doc.title,

@@ -32,18 +32,49 @@ export function buildPingPrompt(replyToMessageId: number): string {
   ].join('\n');
 }
 
+/** A file attached to a burst message. The pipeline downloads these itself (no engine). */
+export interface BurstAttachment {
+  fileId: string;
+  fileName: string | null;
+  mime: string | null;
+}
+
 export interface BurstMessage {
   from: string | null;
   ts: number;
   text: string | null;
+  attachments?: BurstAttachment[];
 }
+
+/** A document from this burst that the pipeline already downloaded and extracted. */
+export interface CaptureDoc {
+  name: string;
+  text: string;
+}
+
+/** Per-document excerpt fed to the classifier. Full text still lands in the Inbox entry —
+ *  this cap only keeps the Haiku classify prompt from blowing up on a 40k-char PDF. */
+export const CAPTURE_DOC_EXCERPT_CHARS = 6_000;
 
 /** Capture-classification prompt. The engine acts as a pure classifier and returns JSON
  *  only — our code does the vault writes. No sharing happens here (capture is silent). */
-export function buildCapturePrompt(messages: BurstMessage[]): string {
+export function buildCapturePrompt(messages: BurstMessage[], docs: CaptureDoc[] = []): string {
   const transcript = messages
     .map((m) => `[${new Date(m.ts * 1000).toISOString()}] ${m.from ?? 'unknown'}: ${m.text ?? ''}`)
     .join('\n');
+  const docSection = docs.length
+    ? [
+        '',
+        'Shared documents (already downloaded; text extracted, may be truncated). Use these to',
+        'ground decisions/actions/insights — but do NOT list them under "docs": our code already',
+        'files one Inbox entry per document with its full contents.',
+        ...docs.map((d) => {
+          const body = d.text.slice(0, CAPTURE_DOC_EXCERPT_CHARS);
+          const trunc = d.text.length > CAPTURE_DOC_EXCERPT_CHARS ? '\n… [truncated]' : '';
+          return `\n--- ${d.name} ---\n${body}${trunc}`;
+        }),
+      ].join('\n')
+    : '';
   return [
     'You are classifying a burst of Futures Foundry channel messages for knowledge capture.',
     'Extract only what is genuinely present — do not invent. If nothing is worth capturing, set worthCapturing=false.',
@@ -62,6 +93,7 @@ export function buildCapturePrompt(messages: BurstMessage[]): string {
     '',
     'Messages:',
     transcript,
+    docSection,
   ].join('\n');
 }
 

@@ -3,7 +3,7 @@
 // so a malformed model response can't crash the capture path.
 import { z } from 'zod';
 import type { AppConfig } from '../config.js';
-import { buildCapturePrompt, type BurstMessage } from '../engine/prompts.js';
+import { buildCapturePrompt, type BurstMessage, type CaptureDoc } from '../engine/prompts.js';
 import { runClaude, type EngineResult } from '../engine/runClaude.js';
 
 export const captureSchema = z.object({
@@ -77,9 +77,10 @@ export type EngineRunner = (prompt: string) => Promise<EngineResult>;
 export async function classifyBurst(
   messages: BurstMessage[],
   runner: EngineRunner,
+  docs: CaptureDoc[] = [],
 ): Promise<CaptureResult> {
   if (messages.length === 0) return { ...EMPTY };
-  const result = await runner(buildCapturePrompt(messages));
+  const result = await runner(buildCapturePrompt(messages, docs));
   if (!result.ok || !result.text) return { ...EMPTY };
   return parseCaptureResult(result.text);
 }
