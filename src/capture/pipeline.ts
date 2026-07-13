@@ -16,6 +16,7 @@ import type { RateLimiter } from '../engine/rateLimit.js';
 import type { BurstAttachment, BurstMessage, CaptureDoc } from '../engine/prompts.js';
 import { childLogger } from '../logger.js';
 import type { Api } from '../telegram/client.js';
+import type { InboxAttachment } from '../vault/writer.js';
 import { classifyBurst, makeCaptureRunner, type EngineRunner } from './classify.js';
 import { writeCaptureToVault, writeIngestedDocs, type IngestedDoc } from './writeCapture.js';
 
@@ -108,12 +109,16 @@ export function makeCaptureHandler(deps: CaptureDeps) {
       }
     }
 
+    let docRefs: InboxAttachment[] = [];
     if (ingested.length > 0) {
       const docNotes = writeIngestedDocs(deps.cfg.vaultPath, ingested, { dateStr, timeStr, sources });
       for (const n of docNotes) {
         deps.repos.notesWritten.insert({ path: n.path, kind: n.kind });
         deps.repos.documents.setSummaryPath(n.fileId, n.path);
       }
+      // Every finding this burst produces links back to these notes, so a document is never
+      // orphaned from the discussion it arrived with.
+      docRefs = docNotes.map((n) => ({ name: n.name, noteBasename: n.noteBasename }));
       deps.repos.checkpoint.setLastRunAt(Date.now());
       log.info(
         { docs: ingested.length, unreadable: ingested.filter((x) => x.text === null).length },
@@ -144,7 +149,7 @@ export function makeCaptureHandler(deps: CaptureDeps) {
       dateStr,
       timeStr,
       sources,
-      ingestedDocNames: ingested.map((x) => x.name),
+      ingestedDocs: docRefs,
     });
 
     for (const n of notesWritten) {

@@ -211,6 +211,53 @@ test('pipeline: a throwing ingestor does not crash the burst', async () => {
   }
 });
 
+// The 2026-07-13 "the PDF wasn't picked up" report: the Pat Morgan profile WAS ingested, but the
+// action entry from the same burst never mentioned it — so from the note you actually open, the
+// attachment looked dropped. Every finding in a burst must link back to the file it arrived with.
+test('pipeline: every entry from a burst links to the document that arrived with it', async () => {
+  const root = tmpVault();
+  try {
+    const { repos } = fakeRepos();
+    const onBurst = makeCaptureHandler({
+      cfg: fakeCfg(root),
+      repos,
+      rateLimiter: new RateLimiter(10),
+      ingest: ingestOk,
+      runner: async () => ({
+        ok: true,
+        text: JSON.stringify({
+          worthCapturing: true,
+          summary: 'Alex shared the brief and asked for a slot',
+          actions: [{ title: 'Confirm the meeting time slot', detail: 'Pick Monday AM or PM' }],
+          insights: ['Contoso wants an independent verification layer'],
+        }),
+      }),
+    });
+
+    await onBurst(burstWithDoc());
+
+    const dir = foundryBotInboxDir(root);
+    const byName = Object.fromEntries(
+      readdirSync(dir).map((f) => [f, readFileSync(join(dir, f), 'utf8')] as const),
+    );
+    const docNote = Object.keys(byName).find((f) => byName[f]!.includes('type: doc'));
+    assert.ok(docNote, 'the document itself was filed');
+    const target = docNote!.replace(/\.md$/, '');
+
+    const findings = Object.entries(byName).filter(([, b]) => /type: (action|insight)/.test(b));
+    assert.equal(findings.length, 2, 'the action + the insight were filed');
+    for (const [name, body] of findings) {
+      assert.ok(body.includes('## Attachments'), `${name} has an Attachments section`);
+      assert.ok(
+        body.includes(`[[${target}|FF_Contoso_Capabilities_Brief_Rev2.docx]]`),
+        `${name} wikilinks the doc note by its real basename`,
+      );
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('pipeline: the classifier\'s filename stub does not duplicate the ingested doc entry', async () => {
   const root = tmpVault();
   try {

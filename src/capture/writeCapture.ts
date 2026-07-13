@@ -7,11 +7,13 @@
 //      Scribe later ingests into FF knowledge (project/people notes, Tasks). Brokk never
 //      writes organized notes directly — so an action becomes an Inbox `action` entry, not a
 //      Tasks/ note; the Scribe makes the task.
+import { basename } from 'node:path';
 import {
   appendActivity,
   appendReviewItem,
   slugify,
   writeInboxEntry,
+  type InboxAttachment,
   type InboxEntryType,
 } from '../vault/writer.js';
 import type { CaptureResult } from './classify.js';
@@ -62,9 +64,11 @@ export interface WriteOpts {
   timeStr: string; // HH:MM
   /** The burst's raw messages — provenance for each Inbox entry (leak-audit trail). */
   sources?: SourceMsg[];
-  /** File names already filed by writeIngestedDocs, so the classifier's `docs[]` doesn't
-   *  duplicate them as content-less filename stubs. */
-  ingestedDocNames?: string[];
+  /** Documents already filed by writeIngestedDocs (name + the Inbox note holding their
+   *  contents). Serves two jobs: every entry from this burst links to them under
+   *  `## Attachments`, and the classifier's `docs[]` is de-duped against them so we don't
+   *  file a second, content-less stub for the same file. */
+  ingestedDocs?: InboxAttachment[];
 }
 
 /** Does a classifier `doc` title just name a file we already filed with its full contents? */
@@ -99,9 +103,9 @@ export function writeIngestedDocs(
   vaultRoot: string,
   docs: IngestedDoc[],
   opts: WriteOpts,
-): { path: string; kind: WrittenKind; fileId: string }[] {
+): { path: string; kind: WrittenKind; fileId: string; name: string; noteBasename: string }[] {
   const src = sourceRef(opts);
-  const written: { path: string; kind: WrittenKind; fileId: string }[] = [];
+  const written: { path: string; kind: WrittenKind; fileId: string; name: string; noteBasename: string }[] = [];
 
   for (const doc of docs) {
     const meta = [
@@ -148,7 +152,10 @@ export function writeIngestedDocs(
       sourceMsgs: src.line,
       sourceBlock: src.block,
     });
-    written.push({ path, kind: 'inbox', fileId: doc.fileId });
+    // The note's own basename is the wikilink target the burst's other entries point at —
+    // writeInboxEntry may have suffixed it to dodge a same-day collision, so take it from
+    // the path it actually wrote rather than re-deriving the slug.
+    written.push({ path, kind: 'inbox', fileId: doc.fileId, name: doc.name, noteBasename: basename(path, '.md') });
   }
   return written;
 }
@@ -163,7 +170,8 @@ export function writeCaptureToVault(
 
   // Documents dropped in the channel are filed separately (writeIngestedDocs) with their full
   // contents; drop the classifier's bare mention of them so we don't file a duplicate stub.
-  const ingestedNames = opts.ingestedDocNames ?? [];
+  const attachments = opts.ingestedDocs ?? [];
+  const ingestedNames = attachments.map((a) => a.name);
   const classifierDocs = result.docs.filter((d) => !namesIngestedDoc(d.title, ingestedNames));
 
   // 1. Foreman's Log activity block — Brokk's own timeline of the burst.
@@ -215,6 +223,7 @@ export function writeCaptureToVault(
       body: item.body,
       sourceMsgs: src.line,
       sourceBlock: src.block,
+      attachments,
     });
     notesWritten.push({ path, kind: 'inbox' });
   }

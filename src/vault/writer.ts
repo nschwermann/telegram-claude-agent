@@ -158,6 +158,13 @@ export function foundryBotInboxDir(vaultRoot: string): string {
   return join(vaultRoot, 'Futures Foundry', 'Projects', 'Foundry Bot', 'Inbox');
 }
 
+/** A document filed by this burst, as an entry links to it: the Inbox note holding its
+ *  contents (`noteBasename`, wikilink target) plus the original file name to display. */
+export interface InboxAttachment {
+  name: string;
+  noteBasename: string;
+}
+
 export interface InboxEntryInput {
   dateStr: string; // YYYY-MM-DD
   type: InboxEntryType;
@@ -165,6 +172,9 @@ export interface InboxEntryInput {
   body: string; // the finding, a sentence or two
   sourceMsgs: string; // provenance ref → `source_msgs` (the leak-audit trail)
   sourceBlock?: string; // optional quoted source for a `## Source` section
+  /** Documents that arrived in the same burst. Rendered as `## Attachments` wikilinks so a
+   *  finding is never orphaned from the file it came with. */
+  attachments?: InboxAttachment[];
 }
 
 /** Stage one structured finding into the FF Inbox for the Scribe to ingest. Create-only
@@ -189,6 +199,14 @@ export function writeInboxEntry(vaultRoot: string, e: InboxEntryInput): { path: 
     e.body,
     '',
   ];
+  if (e.attachments?.length) {
+    lines.push(
+      '## Attachments',
+      '',
+      ...e.attachments.map((a) => `- [[${a.noteBasename}|${a.name}]] — shared in this burst; full contents filed in the Inbox.`),
+      '',
+    );
+  }
   if (e.sourceBlock) lines.push('## Source', '', e.sourceBlock, '');
   mkdirSync(dir, { recursive: true });
   writeFileSync(path, lines.join('\n'));
