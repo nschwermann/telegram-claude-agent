@@ -79,7 +79,7 @@ test('a burst that does not clear the bar is never spoken to', async () => {
     const quiet = parseCaptureResult(
       JSON.stringify({ worthCapturing: true, respond: { warranted: false, why: '' } }),
     );
-    const out = await maybeRespond(deps(root), BURST, quiet, [], '2026-07-13');
+    const out = await maybeRespond(deps(root), BURST, quiet, [], '2026-07-13', '15:46');
     assert.equal(out, 'not_warranted');
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -90,7 +90,7 @@ test('SHADOW_MODE: the intent is logged for review and NO engine call is made', 
   const root = tmpVault();
   try {
     const d = deps(root, { shadowMode: true });
-    const out = await maybeRespond(d, BURST, WARRANTED, [], '2026-07-13');
+    const out = await maybeRespond(d, BURST, WARRANTED, [], '2026-07-13', '15:46');
     assert.equal(out, 'shadow');
 
     // Nathan can judge precision from the review queue before ever letting him speak.
@@ -111,7 +111,7 @@ test('MUTE silences him even with shadow off', async () => {
   const root = tmpVault();
   try {
     const d = deps(root, { mute: true });
-    assert.equal(await maybeRespond(d, BURST, WARRANTED, [], '2026-07-13'), 'muted');
+    assert.equal(await maybeRespond(d, BURST, WARRANTED, [], '2026-07-13', '15:46'), 'muted');
     assert.equal(d.rateLimiter.count, 0);
     // The kill switch must not even leave a trace in the vault.
     assert.equal(existsSync(foremanLogPath(root, '2026-07-13')), false);
@@ -124,7 +124,7 @@ test('the per-day post cap stops him before the engine is called', async () => {
   const root = tmpVault();
   try {
     const d: RespondDeps = { ...deps(root), proactiveLimiter: new RateLimiter(0) };
-    assert.equal(await maybeRespond(d, BURST, WARRANTED, [], '2026-07-13'), 'post_capped');
+    assert.equal(await maybeRespond(d, BURST, WARRANTED, [], '2026-07-13', '15:46'), 'post_capped');
     assert.equal(d.rateLimiter.count, 0, 'the shared engine budget is not spent when post-capped');
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -135,7 +135,7 @@ test('the shared hourly engine cap stops him too', async () => {
   const root = tmpVault();
   try {
     const d: RespondDeps = { ...deps(root), rateLimiter: new RateLimiter(0) };
-    assert.equal(await maybeRespond(d, BURST, WARRANTED, [], '2026-07-13'), 'rate_capped');
+    assert.equal(await maybeRespond(d, BURST, WARRANTED, [], '2026-07-13', '15:46'), 'rate_capped');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -145,7 +145,7 @@ test('a burst with no chat/message id cannot be replied to', async () => {
   const root = tmpVault();
   try {
     const orphan: BurstMessage[] = [{ from: 'alex', ts: 1, text: 'which slot works?' }];
-    const out = await maybeRespond(deps(root), orphan, WARRANTED, [], '2026-07-13');
+    const out = await maybeRespond(deps(root), orphan, WARRANTED, [], '2026-07-13', '15:46');
     assert.equal(out, 'no_target');
   } finally {
     rmSync(root, { recursive: true, force: true });

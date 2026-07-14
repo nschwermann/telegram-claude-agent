@@ -19,7 +19,7 @@ import type { RateLimiter } from '../engine/rateLimit.js';
 import { buildProactivePrompt, type BurstMessage, type CaptureDoc } from '../engine/prompts.js';
 import { runInChatSession } from '../engine/session.js';
 import { childLogger } from '../logger.js';
-import { appendReviewItem } from '../vault/writer.js';
+import { appendActivity, appendReviewItem } from '../vault/writer.js';
 import type { CaptureResult } from './classify.js';
 
 const log = childLogger('respond');
@@ -64,6 +64,7 @@ export async function maybeRespond(
   result: CaptureResult,
   docs: CaptureDoc[],
   dateStr: string,
+  timeStr: string,
 ): Promise<RespondOutcome> {
   const { cfg } = deps;
   const { warranted, why } = result.respond;
@@ -120,6 +121,15 @@ export async function maybeRespond(
     log.info({ why }, 'composer declined to speak (SKIP)');
     return 'skipped_by_composer';
   }
+
+  // Record it in the VAULT, not just the posts table. The daily review runs in a Cowork
+  // sandbox that can read the vault but not this SQLite DB — without this line it is blind to
+  // everything Brokk says in the channel, and would re-raise questions he already answered.
+  appendActivity(
+    cfg.vaultPath,
+    dateStr,
+    [`- ${timeStr} — spoke up in the channel: ${why}`, `    - said: ${(res.text ?? '').trim().slice(0, 300)}`].join('\n'),
+  );
 
   log.info({ costUsd: res.costUsd, text: res.text?.slice(0, 200) }, 'proactive response sent');
   return 'sent';

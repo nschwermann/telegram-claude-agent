@@ -33,6 +33,7 @@ export type Responder = (
   result: CaptureResult,
   docs: CaptureDoc[],
   dateStr: string,
+  timeStr: string,
 ) => Promise<unknown>;
 
 export interface CaptureDeps {
@@ -61,7 +62,7 @@ function defaultRespond(deps: CaptureDeps): Responder | null {
   if (deps.respond === null) return null;
   const proactiveLimiter =
     deps.proactiveLimiter ?? new RateLimiter(deps.cfg.postsPerDayCap, DAY_MS);
-  return (messages, result, docs, dateStr) =>
+  return (messages, result, docs, dateStr, timeStr) =>
     maybeRespond(
       {
         cfg: deps.cfg,
@@ -74,6 +75,7 @@ function defaultRespond(deps: CaptureDeps): Responder | null {
       result,
       docs,
       dateStr,
+      timeStr,
     );
 }
 
@@ -184,7 +186,7 @@ export function makeCaptureHandler(deps: CaptureDeps) {
     // to the team ("which slot works?") may warrant an answer while adding nothing to the vault.
     if (respond) {
       try {
-        await respond(messages, result, captureDocs, dateStr);
+        await respond(messages, result, captureDocs, dateStr, timeStr);
       } catch (err) {
         log.error(
           { err: err instanceof Error ? err.message : String(err) },
