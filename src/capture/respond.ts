@@ -1,0 +1,126 @@
+// The PROACTIVE response path — Brokk as a participant rather than a narrator.
+//
+// The capture classifier (Haiku) already reads every burst; when its `respond.warranted`
+// verdict fires, this escalates to the heavy model to compose and send. Nobody @-mentioned
+// him: this is the path that lets him answer a question that was put to the team.
+//
+// Three gates stand between a verdict and a message, in this order:
+//   1. SHADOW_MODE  — the master switch. On (the default), he never speaks; the intent is
+//                     logged to the review queue instead, so his precision can be judged on
+//                     real traffic for free (no heavy-model call is even made).
+//   2. MUTE         — kill switch, total silence.
+//   3. caps         — the shared per-hour engine budget + a per-day proactive post cap, so a
+//                     busy channel can't turn him into a chatterbox or burn the subscription.
+// (MUTE_SENDS is the fourth, and lives further in: the skill's send-message composes and
+//  writes the audit row but doesn't transmit.)
+import type { AppConfig } from '../config.js';
+import type { Repos } from '../db/repos/index.js';
+import type { RateLimiter } from '../engine/rateLimit.js';
+import { buildProactivePrompt, type BurstMessage, type CaptureDoc } from '../engine/prompts.js';
+import { runInChatSession } from '../engine/session.js';
+import { childLogger } from '../logger.js';
+import { appendReviewItem } from '../vault/writer.js';
+import type { CaptureResult } from './classify.js';
+
+const log = childLogger('respond');
+
+export interface RespondDeps {
+  cfg: AppConfig;
+  repos: Repos;
+  /** The shared per-hour `claude -p` budget (also spent by capture + reactive replies). */
+  rateLimiter: RateLimiter;
+  /** Per-day cap on proactive posts, so he stays a participant and not a nuisance. */
+  proactiveLimiter: RateLimiter;
+  botUsername?: string;
+}
+
+export type RespondOutcome =
+  | 'not_warranted'
+  | 'shadow'
+  | 'muted'
+  | 'rate_capped'
+  | 'post_capped'
+  | 'no_target'
+  | 'skipped_by_composer'
+  | 'sent'
+  | 'failed';
+
+/** Where a proactive reply lands: the chat of the burst's last message, replying to it. */
+function targetOf(messages: BurstMessage[]): { chatId: number; messageId: number } | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]!;
+    if (m.chatId !== undefined && m.messageId !== undefined) {
+      return { chatId: m.chatId, messageId: m.messageId };
+    }
+  }
+  return null;
+}
+
+/** Decide + (maybe) send a proactive response to a burst the classifier flagged. Never throws
+ *  — capture must survive anything that happens in here. */
+export async function maybeRespond(
+  deps: RespondDeps,
+  messages: BurstMessage[],
+  result: CaptureResult,
+  docs: CaptureDoc[],
+  dateStr: string,
+): Promise<RespondOutcome> {
+  const { cfg } = deps;
+  const { warranted, why } = result.respond;
+  if (!warranted) return 'not_warranted';
+
+  // SHADOW: don't spend a heavy call — just record what he WOULD have spoken to, so the
+  // verdict's precision can be reviewed before he's ever let loose on the channel.
+  if (cfg.shadowMode) {
+    appendReviewItem(cfg.vaultPath, dateStr, `- would have spoken up: ${why}`);
+    log.info({ why }, 'SHADOW_MODE: proactive response suppressed (logged to review queue)');
+    return 'shadow';
+  }
+  if (cfg.mute) {
+    log.info({ why }, 'MUTE on; skipping proactive response');
+    return 'muted';
+  }
+
+  const target = targetOf(messages);
+  if (!target) {
+    log.warn('burst carries no chat/message id — cannot place a proactive reply');
+    return 'no_target';
+  }
+
+  if (!deps.proactiveLimiter.tryAcquire()) {
+    log.info(
+      { perDay: cfg.postsPerDayCap, why },
+      'proactive post cap reached for the day; staying quiet',
+    );
+    return 'post_capped';
+  }
+  if (!deps.rateLimiter.tryAcquire()) {
+    log.warn({ perHour: cfg.claudeCallsPerHour }, 'rate-capped; skipping proactive response');
+    return 'rate_capped';
+  }
+
+  log.info({ why, chatId: target.chatId }, 'proactive response warranted; composing');
+
+  const res = await runInChatSession(
+    { cfg, repos: deps.repos, botUsername: deps.botUsername },
+    {
+      chatId: target.chatId,
+      prompt: buildProactivePrompt(messages, why, target.messageId, docs),
+      model: cfg.claudeModelHeavy, // escalate: Haiku triaged, the heavy model actually speaks
+      enableGoogle: true, // so a scheduling question can be answered from Nathan's calendar
+    },
+  );
+
+  if (!res.ok) {
+    log.error({ error: res.error, why }, 'proactive response failed');
+    return 'failed';
+  }
+  // The composer's own veto — it saw the full burst and judged it not worth interrupting.
+  if ((res.text ?? '').trim().toUpperCase().startsWith('SKIP')) {
+    log.info({ why }, 'composer declined to speak (SKIP)');
+    return 'skipped_by_composer';
+  }
+
+  log.info({ costUsd: res.costUsd, text: res.text?.slice(0, 200) }, 'proactive response sent');
+  return 'sent';
+}

@@ -65,12 +65,17 @@ async function main(): Promise<void> {
   // and always shadow (never posts). Off by default so the merge doesn't touch the vault.
   let debouncer: Debouncer<BurstMessage> | undefined;
   if (cfg.captureEnabled) {
-    const captureHandler = makeCaptureHandler({ cfg, repos, rateLimiter, api });
+    const captureHandler = makeCaptureHandler({ cfg, repos, rateLimiter, api, botUsername });
     debouncer = new Debouncer(
       { idleMs: cfg.debounceIdleMs, maxWaitMs: cfg.debounceMaxWaitMs, msgCap: cfg.debounceMsgCap },
       (items) => captureHandler(items),
     );
-    log.info({ shadowMode: cfg.shadowMode }, 'passive capture ENABLED (shadow — writes vault, no posts)');
+    log.info(
+      { shadowMode: cfg.shadowMode, proactivePostsPerDay: cfg.postsPerDayCap },
+      cfg.shadowMode
+        ? 'passive capture ENABLED (SHADOW — writes vault; proactive replies logged, not sent)'
+        : 'passive capture ENABLED — Brokk will SPEAK UP unprompted when triage warrants it',
+    );
   }
 
   const onUpdates = async (updates: Update[]): Promise<void> => {
@@ -104,6 +109,9 @@ async function main(): Promise<void> {
           ts: m.date,
           text,
           attachments,
+          // Carried so a proactive response can reply in the right chat, to the right message.
+          chatId: m.chat.id,
+          messageId: m.message_id,
         });
       }
     }

@@ -12,12 +12,13 @@
 import type { AppConfig } from '../config.js';
 import type { Repos } from '../db/repos/index.js';
 import { ingestTelegramFile } from '../documents/ingest.js';
-import type { RateLimiter } from '../engine/rateLimit.js';
+import { RateLimiter } from '../engine/rateLimit.js';
 import type { BurstAttachment, BurstMessage, CaptureDoc } from '../engine/prompts.js';
 import { childLogger } from '../logger.js';
 import type { Api } from '../telegram/client.js';
 import type { InboxAttachment } from '../vault/writer.js';
-import { classifyBurst, makeCaptureRunner, type EngineRunner } from './classify.js';
+import { classifyBurst, makeCaptureRunner, type CaptureResult, type EngineRunner } from './classify.js';
+import { maybeRespond } from './respond.js';
 import { writeCaptureToVault, writeIngestedDocs, type IngestedDoc } from './writeCapture.js';
 
 const log = childLogger('capture');
@@ -25,6 +26,14 @@ const log = childLogger('capture');
 /** Download + extract one attachment. Returns null when the file can't be retrieved at all
  *  (oversize / gone); an extraction failure still yields a doc (text: null) so it gets filed. */
 export type DocIngestor = (att: BurstAttachment) => Promise<IngestedDoc | null>;
+
+/** Decide + (maybe) send a proactive response to a burst. Returns the outcome; never throws. */
+export type Responder = (
+  messages: BurstMessage[],
+  result: CaptureResult,
+  docs: CaptureDoc[],
+  dateStr: string,
+) => Promise<unknown>;
 
 export interface CaptureDeps {
   cfg: AppConfig;
@@ -36,8 +45,36 @@ export interface CaptureDeps {
   runner?: EngineRunner;
   /** Override document ingestion (tests). Defaults to Telegram download + extract. */
   ingest?: DocIngestor;
+  /** Override the proactive responder (tests). Defaults to maybeRespond. Pass `null` to
+   *  disable speaking entirely. */
+  respond?: Responder | null;
+  /** Per-day cap on proactive posts (defaults to one built from cfg.postsPerDayCap). */
+  proactiveLimiter?: RateLimiter;
   /** Injectable clock for deterministic dating (tests). Defaults to new Date(). */
   now?: () => Date;
+  botUsername?: string;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function defaultRespond(deps: CaptureDeps): Responder | null {
+  if (deps.respond === null) return null;
+  const proactiveLimiter =
+    deps.proactiveLimiter ?? new RateLimiter(deps.cfg.postsPerDayCap, DAY_MS);
+  return (messages, result, docs, dateStr) =>
+    maybeRespond(
+      {
+        cfg: deps.cfg,
+        repos: deps.repos,
+        rateLimiter: deps.rateLimiter,
+        proactiveLimiter,
+        botUsername: deps.botUsername,
+      },
+      messages,
+      result,
+      docs,
+      dateStr,
+    );
 }
 
 function makeDefaultIngestor(deps: CaptureDeps): DocIngestor | undefined {
@@ -81,6 +118,8 @@ export function makeCaptureHandler(deps: CaptureDeps) {
   const runner = deps.runner ?? makeCaptureRunner(deps.cfg);
   const ingestDoc = deps.ingest ?? makeDefaultIngestor(deps);
   const clock = deps.now ?? (() => new Date());
+  // Built ONCE per handler — the proactive limiter's whole job is to hold state across bursts.
+  const respond = deps.respond === null ? null : (deps.respond ?? defaultRespond(deps));
 
   return async function onBurst(messages: BurstMessage[]): Promise<void> {
     if (messages.length === 0) return;
@@ -140,6 +179,20 @@ export function makeCaptureHandler(deps: CaptureDeps) {
       .map((x) => ({ name: x.name, text: x.text }));
 
     const result = await classifyBurst(messages, runner, captureDocs);
+
+    // Speaking up is judged independently of whether the burst is worth FILING. A question put
+    // to the team ("which slot works?") may warrant an answer while adding nothing to the vault.
+    if (respond) {
+      try {
+        await respond(messages, result, captureDocs, dateStr);
+      } catch (err) {
+        log.error(
+          { err: err instanceof Error ? err.message : String(err) },
+          'proactive response threw; capture continues',
+        );
+      }
+    }
+
     if (!result.worthCapturing) {
       log.info({ count: messages.length, docsIngested: ingested.length }, 'burst not worth capturing');
       return;

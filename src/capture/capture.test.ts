@@ -62,7 +62,7 @@ test('writeCaptureToVault: nothing written when not worth capturing', () => {
   try {
     const r = writeCaptureToVault(
       root,
-      { worthCapturing: false, summary: '', decisions: [], actions: [], docs: [], insights: [], questions: [], followups: [] },
+      { worthCapturing: false, summary: '', decisions: [], actions: [], docs: [], insights: [], questions: [], followups: [], respond: { warranted: false, why: '' } },
       { dateStr: '2026-06-30', timeStr: '09:00' },
     );
     assert.equal(r.wroteAnything, false);
@@ -86,6 +86,7 @@ test('writeCaptureToVault: writes log, review items, and Inbox entries', () => {
         insights: ['Northwind wants sandbox access first'],
         questions: ['Who owns the sandbox creds?'],
         followups: [{ owed: 'Give Alex feedback on the meeting notes', who: 'alex', due: 'before July 8' }],
+        respond: { warranted: false, why: '' },
       },
       {
         dateStr: '2026-06-30',

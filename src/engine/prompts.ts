@@ -44,6 +44,10 @@ export interface BurstMessage {
   ts: number;
   text: string | null;
   attachments?: BurstAttachment[];
+  /** Which chat this came from + which message it is — so a proactive response can reply in
+   *  the right place. Optional: the capture/vault path doesn't need them. */
+  chatId?: number;
+  messageId?: number;
 }
 
 /** A document from this burst that the pipeline already downloaded and extracted. */
@@ -88,12 +92,71 @@ export function buildCapturePrompt(messages: BurstMessage[], docs: CaptureDoc[] 
     '  "docs": [{"title": string, "link": string}],       // shared docs/links',
     '  "insights": string[],            // useful context/insights raised',
     '  "questions": string[],           // open questions raised',
-    '  "followups": [{"owed": string, "who": string, "due": string}]  // ONLY when a founder directly asked Brokk (by name/@-mention/clearly addressing the bot) to do or provide something that needs a later response: owed=what Brokk owes, who=asker, due=any deadline mentioned',
+    '  "followups": [{"owed": string, "who": string, "due": string}],  // ONLY when a founder directly asked Brokk (by name/@-mention/clearly addressing the bot) to do or provide something that needs a later response: owed=what Brokk owes, who=asker, due=any deadline mentioned',
+    '  "respond": {"warranted": boolean, "why": string}  // should Brokk speak up in the channel, unprompted? see the bar below',
     '}',
+    '',
+    'THE BAR FOR SPEAKING UP ("respond"). Brokk is a participant, not a narrator. Nobody has',
+    '@-mentioned him here — he is deciding on his own whether this burst deserves a word.',
+    'Set respond.warranted=true ONLY if one of these is true:',
+    '  - A question is put to the team that Brokk can answer or usefully move forward',
+    '    (e.g. "which slot works?" — he can check Nathan\'s calendar).',
+    '  - Someone states a commitment or a deadline ("I need this by Friday", "ASAP").',
+    '  - A decision is made that should be visibly recorded.',
+    '  - A document is shared that he has read and can give a one-line signal summary of.',
+    'Set respond.warranted=false for WATERCOOLER: banter, greetings, reactions, thanks,',
+    'scheduling chit-chat with nothing asked of the team, or anything already answered in this',
+    'burst. Silence is the correct and common answer — when unsure, choose false.',
+    'respond.why = one short sentence: what he should address, and why it clears the bar.',
     '',
     'Messages:',
     transcript,
     docSection,
+  ].join('\n');
+}
+
+/** Compose prompt for a PROACTIVE response — the capture classifier judged this burst worth
+ *  speaking to, and nobody @-mentioned Brokk. He gets the persona + a live session (so he
+ *  remembers) + Google read access, and sends via the telegram skill exactly like a reply. */
+export function buildProactivePrompt(
+  messages: BurstMessage[],
+  why: string,
+  replyToMessageId: number,
+  docs: CaptureDoc[] = [],
+): string {
+  const transcript = messages
+    .map((m) => `${m.from ?? 'unknown'}: ${m.text ?? ''}`)
+    .join('\n');
+  const docLines = docs.length
+    ? [
+        '',
+        'Documents shared in this burst — you have ALREADY read these (text extracted below,',
+        'possibly truncated). Do not ask to see them; do not call read-file for them.',
+        ...docs.map((d) => {
+          const body = d.text.slice(0, CAPTURE_DOC_EXCERPT_CHARS);
+          const trunc = d.text.length > CAPTURE_DOC_EXCERPT_CHARS ? '\n… [truncated]' : '';
+          return `\n--- ${d.name} ---\n${body}${trunc}`;
+        }),
+      ]
+    : [];
+  return [
+    'Recent activity in the FF group. NOBODY ASKED YOU DIRECTLY — you are choosing to speak up',
+    'because it earns its place. Your own triage flagged it:',
+    `  → ${why}`,
+    '',
+    'Messages:',
+    '"""',
+    transcript,
+    '"""',
+    ...docLines,
+    '',
+    'Say ONE short, useful thing (1–3 sentences). Answer the question if you can actually answer',
+    'it — check Nathan\'s calendar with the google skill when it is a scheduling question. If you',
+    'cannot answer well right now, give a brief in-character ack that you have logged it, and',
+    'nothing more. Add no filler, no summary of what everyone just said, no "let me know if".',
+    'If, having read this, it does NOT in fact warrant interrupting the channel, reply with',
+    'exactly SKIP and send nothing — that is always an acceptable outcome.',
+    `Otherwise send it with exactly ONE send-message (reply-to ${replyToMessageId}).`,
   ].join('\n');
 }
 

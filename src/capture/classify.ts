@@ -19,6 +19,11 @@ export const captureSchema = z.object({
   followups: z
     .array(z.object({ owed: z.string(), who: z.string().default(''), due: z.string().default('') }))
     .default([]),
+  /** Triage's verdict on whether Brokk should speak up in the channel, unprompted. Defaults
+   *  to silent: a malformed or missing verdict must never make him talk. */
+  respond: z
+    .object({ warranted: z.boolean().default(false), why: z.string().default('') })
+    .default({ warranted: false, why: '' }),
 });
 
 export type CaptureResult = z.infer<typeof captureSchema>;
@@ -32,6 +37,7 @@ const EMPTY: CaptureResult = {
   insights: [],
   questions: [],
   followups: [],
+  respond: { warranted: false, why: '' },
 };
 
 /** Extract a JSON object from model text that may include prose or a code fence. */

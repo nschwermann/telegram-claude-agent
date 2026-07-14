@@ -5,17 +5,13 @@
 import type { Message, Update } from 'grammy/types';
 import type { AppConfig } from '../config.js';
 import type { Repos } from '../db/repos/index.js';
-import { runClaude, type EngineResult } from '../engine/runClaude.js';
 import type { RateLimiter } from '../engine/rateLimit.js';
-import { buildTurnPrompt, personaSystemPrompt } from '../engine/prompts.js';
+import { buildTurnPrompt } from '../engine/prompts.js';
+import { runInChatSession } from '../engine/session.js';
 import { childLogger } from '../logger.js';
 import type { Api } from '../telegram/client.js';
 
 const log = childLogger('trigger');
-
-// Resume a chat's session if it was active within this window; otherwise start fresh so a
-// brand-new day/topic doesn't drag along stale context (compaction handles length within it).
-const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 
 export interface TriggerDeps {
   cfg: AppConfig;
@@ -117,40 +113,23 @@ export function makeReactiveTrigger(deps: TriggerDeps) {
     const isDm = m.chat.type === 'private';
     log.info({ messageId: m.message_id, chatId, from: senderName(m) }, 'reactive trigger; invoking engine');
 
-    // Resume this chat's claude -p session for native conversation memory + compaction; the
-    // durable persona/rules are set as the system prompt only when a fresh session starts.
-    const prior = deps.repos.chatSessions.get(chatId);
-    const resumeId =
-      prior && Date.now() - prior.updated_at < SESSION_TTL_MS ? prior.session_id : undefined;
-
     const msgText = m.text ?? m.caption ?? '';
     const attachments = attachmentsOf(m);
-    const run = (resume?: string): Promise<EngineResult> =>
-      withTyping(deps.api, chatId, () =>
-        runClaude(deps.cfg, {
-          prompt: buildTurnPrompt(senderName(m), msgText, m.message_id, isDm, attachments),
-          // Persona only on a fresh session; on resume it's already in the session history.
-          systemPrompt: resume ? undefined : personaSystemPrompt(deps.botUsername),
-          model: deps.cfg.claudeModelHeavy, // Sonnet 5 for substantive replies
-          targetChatId: chatId,
-          enableGoogle: true, // Calendar/Gmail/Drive read, in group + DM
-          resumeSessionId: resume,
-        }),
-      );
 
-    let result = await run(resumeId);
-    // If resuming failed (e.g. the session was pruned), drop it and retry fresh once.
-    if (!result.ok && resumeId) {
-      log.warn({ error: result.error }, 'resume failed; retrying with a fresh session');
-      deps.repos.chatSessions.clear(chatId);
-      result = await run(undefined);
-    }
+    const result = await runInChatSession(
+      { cfg: deps.cfg, repos: deps.repos, botUsername: deps.botUsername },
+      {
+        chatId,
+        prompt: buildTurnPrompt(senderName(m), msgText, m.message_id, isDm, attachments),
+        model: deps.cfg.claudeModelHeavy, // Sonnet 5 for substantive replies
+        enableGoogle: true, // Calendar/Gmail/Drive read, in group + DM
+        wrap: (fn) => withTyping(deps.api, chatId, fn),
+      },
+    );
 
-    deps.repos.checkpoint.setLastRunAt(Date.now());
     if (result.ok) {
-      if (result.sessionId) deps.repos.chatSessions.set(chatId, result.sessionId, Date.now());
       log.info(
-        { costUsd: result.costUsd, resumed: Boolean(resumeId), text: result.text?.slice(0, 200) },
+        { costUsd: result.costUsd, text: result.text?.slice(0, 200) },
         'engine reply ok',
       );
     } else {
