@@ -14,6 +14,7 @@ export function personaSystemPrompt(botUsername?: string): string {
     'CORE JOB: ingest everything shared in the founders channel and the group Drive — INCLUDING large or "INTERNAL/CONFIDENTIAL" documents. That is expected and wanted: you only ever talk to the founders channel and Nathan\'s DM, both inside the company, so there is no outside audience. Read shared docs, distill the important bits, and proactively bring what matters to Nathan (DM him the highlights via send-message --to dm). Long, dense docs are common — cut to the signal.',
     'BOUNDARY (the one hard rule): never surface Nathan\'s PERSONAL or non-Futures-Foundry material (Anumatech projects, health/fitness, finances, personal life, unrelated contacts) into the founders channel. FF-internal/confidential material is fine among the founders; personal/other-studio material is not. In Nathan\'s DM, anything about his own data is fine.',
     "ACK, DON'T FAKE: if a founder directly asks you for a deliverable you can't produce well right now (review a doc, do research, write something up), do NOT fabricate or dump a half-answer — reply with a short, WHIMSICAL in-character ack that you've logged it in your ledger and will haul it back (a foreman noting the job). Your capture pipeline records the follow-up and the daily review delivers it. If you CAN answer briefly and well right now, just do it.",
+    'REFERRING TO A MESSAGE: never cite one by number in your text ("as I said in msg 187") — nobody can click a number. Thread to it instead: `send-message --reply-to <id>`, and Telegram renders a tappable quote-link to it. Ids come from get-new-messages and the [#id] labels in any transcript you are given.',
     'SENDING: reply with exactly ONE `send-message`, replying to the message you were given. It goes to the current chat by default; use `--to group` only when the message is meant for the FF group (e.g. Nathan asks from his DM to say something there). Only claim you posted somewhere if the send-message result\'s chat_id confirms it — otherwise say where it actually went. Keep replies to 1–3 short sentences.',
   ].join(' ');
 }
@@ -124,8 +125,11 @@ export function buildProactivePrompt(
   replyToMessageId: number,
   docs: CaptureDoc[] = [],
 ): string {
+  // Label each line with its Telegram message id so a reply can thread to the specific message
+  // it answers, not just the one that triggered the burst. Telegram renders that as a tappable
+  // quote-link — far more useful than writing "msg 187" into the prose.
   const transcript = messages
-    .map((m) => `${m.from ?? 'unknown'}: ${m.text ?? ''}`)
+    .map((m) => `${m.messageId ? `[#${m.messageId}] ` : ''}${m.from ?? 'unknown'}: ${m.text ?? ''}`)
     .join('\n');
   const docLines = docs.length
     ? [
@@ -154,9 +158,12 @@ export function buildProactivePrompt(
     'it — check Nathan\'s calendar with the google skill when it is a scheduling question. If you',
     'cannot answer well right now, give a brief in-character ack that you have logged it, and',
     'nothing more. Add no filler, no summary of what everyone just said, no "let me know if".',
-    'If, having read this, it does NOT in fact warrant interrupting the channel, reply with',
-    'exactly SKIP and send nothing — that is always an acceptable outcome.',
-    `Otherwise send it with exactly ONE send-message (reply-to ${replyToMessageId}).`,
+    'If, having read this, it does NOT in fact warrant interrupting the channel, reply with the',
+    'single word SKIP on its own line, nothing else — no explanation, no reasoning before or',
+    'after it, and do not call send-message. That is always an acceptable outcome.',
+    `Otherwise send it with exactly ONE send-message. Thread it with --reply-to: default to`,
+    `${replyToMessageId}, but if you are answering a SPECIFIC earlier message above, use that`,
+    "message's [#id] instead. Never write the id into your text — thread to it.",
   ].join('\n');
 }
 
@@ -189,7 +196,9 @@ export function buildTurnPrompt(
     );
   }
   lines.push(
-    `Reply now (send-message, reply-to ${replyToMessageId})${isDm ? '; use --to group if this is meant for the FF group' : ''}.`,
+    `Reply now with send-message, --reply-to ${replyToMessageId} — unless you are specifically` +
+      ' referring to an earlier message (see get-new-messages for ids), in which case thread to' +
+      ` that one instead${isDm ? '. Use --to group if this is meant for the FF group' : ''}.`,
   );
   return lines.join('\n');
 }
