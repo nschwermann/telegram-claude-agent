@@ -10,6 +10,8 @@ import { buildTurnPrompt } from '../engine/prompts.js';
 import { runInChatSession } from '../engine/session.js';
 import { childLogger } from '../logger.js';
 import type { Api } from '../telegram/client.js';
+import { isSkipDecision } from '../engine/skip.js';
+import { deliverReply } from '../telegram/deliver.js';
 
 const log = childLogger('trigger');
 
@@ -127,13 +129,42 @@ export function makeReactiveTrigger(deps: TriggerDeps) {
       },
     );
 
-    if (result.ok) {
-      log.info(
-        { costUsd: result.costUsd, text: result.text?.slice(0, 200) },
-        'engine reply ok',
-      );
-    } else {
+    if (!result.ok) {
       log.error({ error: result.error }, 'engine reply failed');
+      return;
     }
+
+    // The engine was asked to speak via the skill, but nothing makes it. When it answers in
+    // prose instead, its reply is sitting in `result.text` and the user is staring at silence
+    // — so deliver it ourselves rather than logging a success nobody received.
+    if (!result.sent) {
+      const text = (result.text ?? '').trim();
+      if (!text) {
+        log.warn(
+          { costUsd: result.costUsd, messageId: m.message_id, chatId },
+          'engine turn sent nothing and returned no text — reply dropped',
+        );
+        return;
+      }
+      // Prose that is a decision not to speak, not a reply. Delivering it would post the
+      // engine's own deliberation into the chat.
+      if (isSkipDecision(text)) {
+        log.info({ messageId: m.message_id, chatId }, 'engine declined to reply (SKIP)');
+        return;
+      }
+      const delivered = await deliverReply(
+        { cfg: deps.cfg, repos: deps.repos, api: deps.api },
+        { chatId, text, replyTo: m.message_id, reasoning: 'fallback: engine did not call send-message' },
+      );
+      log[delivered.ok ? 'warn' : 'error'](
+        { costUsd: result.costUsd, muted: delivered.muted, error: delivered.error, text: text.slice(0, 200) },
+        delivered.ok
+          ? 'engine answered without sending; delivered its text as the reply'
+          : 'engine answered without sending, and the fallback send failed',
+      );
+      return;
+    }
+
+    log.info({ costUsd: result.costUsd, text: result.text?.slice(0, 200) }, 'engine reply sent');
   };
 }

@@ -19,6 +19,9 @@ import type { RateLimiter } from '../engine/rateLimit.js';
 import { buildProactivePrompt, type BurstMessage, type CaptureDoc } from '../engine/prompts.js';
 import { runInChatSession } from '../engine/session.js';
 import { childLogger } from '../logger.js';
+import type { Api } from '../telegram/client.js';
+import { isSkipDecision } from '../engine/skip.js';
+import { deliverReply } from '../telegram/deliver.js';
 import { appendActivity, appendReviewItem } from '../vault/writer.js';
 import type { CaptureResult } from './classify.js';
 
@@ -31,6 +34,9 @@ export interface RespondDeps {
   rateLimiter: RateLimiter;
   /** Per-day cap on proactive posts, so he stays a participant and not a nuisance. */
   proactiveLimiter: RateLimiter;
+  /** Used only to deliver a composed reply the engine neglected to send itself. Absent in
+   *  tests that stub the engine, in which case that fallback is simply unavailable. */
+  api?: Api;
   botUsername?: string;
 }
 
@@ -117,9 +123,32 @@ export async function maybeRespond(
     return 'failed';
   }
   // The composer's own veto — it saw the full burst and judged it not worth interrupting.
-  if ((res.text ?? '').trim().toUpperCase().startsWith('SKIP')) {
+  if (isSkipDecision(res.text)) {
     log.info({ why }, 'composer declined to speak (SKIP)');
     return 'skipped_by_composer';
+  }
+
+  // Composed but never transmitted — the engine answered in prose instead of calling the
+  // skill. Deliver it, or the vault line below would claim he spoke when he didn't.
+  if (!res.sent) {
+    const text = (res.text ?? '').trim();
+    if (!text) {
+      log.warn({ why }, 'proactive turn sent nothing and returned no text — staying quiet');
+      return 'failed';
+    }
+    if (!deps.api) {
+      log.error({ why }, 'proactive composer did not send, and no api is wired to deliver it');
+      return 'failed';
+    }
+    const delivered = await deliverReply(
+      { cfg, repos: deps.repos, api: deps.api },
+      { chatId: target.chatId, text, replyTo: target.messageId, reasoning: `fallback: proactive composer did not call send-message (${why})` },
+    );
+    if (!delivered.ok) {
+      log.error({ error: delivered.error, why }, 'proactive composer did not send, and the fallback send failed');
+      return 'failed';
+    }
+    log.warn({ why, muted: delivered.muted }, 'proactive composer answered without sending; delivered its text');
   }
 
   // Record it in the VAULT, not just the posts table. The daily review runs in a Cowork
