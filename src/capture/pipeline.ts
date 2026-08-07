@@ -69,6 +69,7 @@ function defaultRespond(deps: CaptureDeps): Responder | null {
         repos: deps.repos,
         rateLimiter: deps.rateLimiter,
         proactiveLimiter,
+        api: deps.api,
         botUsername: deps.botUsername,
       },
       messages,

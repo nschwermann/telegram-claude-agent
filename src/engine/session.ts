@@ -24,6 +24,18 @@ export interface SessionDeps {
   botUsername?: string;
 }
 
+export interface SessionResult extends EngineResult {
+  /** Did this turn speak AT ALL — into any chat? True when the engine invoked the skill's
+   *  send-* (which writes the audit row). False means it answered into `text` and nothing
+   *  reached Telegram, so the caller must deliver it or the user sees silence.
+   *
+   *  This is a guard on the engine, which is *asked* to send but not forced to: the longer a
+   *  turn's tool sequence runs, the likelier that instruction gets lost and it just answers.
+   *  The engine is never told the guard exists — it would only learn to lean on it. Callers
+   *  must not deliver when this is true, or the reply goes out twice. */
+  sent: boolean;
+}
+
 export interface SessionRunOpts {
   chatId: number;
   prompt: string;
@@ -38,8 +50,11 @@ export interface SessionRunOpts {
 export async function runInChatSession(
   deps: SessionDeps,
   opts: SessionRunOpts,
-): Promise<EngineResult> {
+): Promise<SessionResult> {
   const { cfg, repos } = deps;
+  // Baseline for the "did it actually speak?" check below: the skill's send-* commands are
+  // the only things that write a posts row, so a delta means it transmitted.
+  const postsBefore = repos.posts.countAll();
   const prior = repos.chatSessions.get(opts.chatId);
   const resumeId =
     prior && Date.now() - prior.updated_at < SESSION_TTL_MS ? prior.session_id : undefined;
@@ -69,5 +84,5 @@ export async function runInChatSession(
   if (result.ok && result.sessionId) {
     repos.chatSessions.set(opts.chatId, result.sessionId, Date.now());
   }
-  return result;
+  return { ...result, sent: repos.posts.countAll() > postsBefore };
 }

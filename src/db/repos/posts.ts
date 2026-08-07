@@ -42,6 +42,26 @@ export class PostsRepo {
     return Number(info.lastInsertRowid);
   }
 
+  /** How many posts have been recorded for a chat. */
+  countByChat(chatId: number): number {
+    const row = this.db
+      .prepare(`SELECT COUNT(*) AS n FROM posts WHERE chat_id = ?`)
+      .get(chatId) as { n: number };
+    return row.n;
+  }
+
+  /** Total posts across every chat. Used to tell whether an engine turn spoke AT ALL (the
+   *  skill's send-* commands write a row) or answered into the void.
+   *
+   *  Deliberately not scoped to the turn's own chat: a turn may legitimately route its reply
+   *  elsewhere (`--to dm` on a group question it judged too sensitive to answer in public).
+   *  Scoped per-chat, that would read as "never sent" and the fallback would push the text
+   *  into the chat the engine just chose to avoid. Any send at all means it routed on
+   *  purpose — leave it alone. */
+  countAll(): number {
+    return (this.db.prepare(`SELECT COUNT(*) AS n FROM posts`).get() as { n: number }).n;
+  }
+
   /** Brokk's recent outgoing messages to a chat (for conversation history). */
   getRecentByChat(chatId: number, limit = 10): OutgoingRow[] {
     return this.db
