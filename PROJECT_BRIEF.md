@@ -7,7 +7,7 @@
 
 - **Studio:** Futures Foundry
 - **Client:** Internal tooling (no external client)
-- **Repo:** `~/Workspace/foundry-bot`
+- **Repo:** `~/Projects/foundry-bot` (internal disk — launchd)
 - **Canonical note:** `<VAULT_PATH>/Futures Foundry/Projects/Foundry Bot.md`
 - **Full PRD (authoritative spec):** `<VAULT_PATH>/Futures Foundry/Projects/Foundry Bot/PRD — Foundry Telegram Bot.md`
 - **Source-scope rules:** `<VAULT_PATH>/Futures Foundry/Projects/Foundry Bot/Source Scope & Labeling Guidelines.md`

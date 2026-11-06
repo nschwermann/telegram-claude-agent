@@ -55,8 +55,8 @@ pnpm build
 # stop: launchctl unload ~/Library/LaunchAgents/com.futuresfoundry.foundrybot.plist
 ```
 
-The repo lives on the external volume `/Volumes/External`; that volume must be mounted at login for the
-agent to start.
+The repo lives at `~/Projects/foundry-bot` on the internal disk — launchd can't reliably start an agent
+from an external volume that may not be mounted at login. Don't move it back to `~/Workspace`.
 
 ## Phase 0 setup (Telegram — do before the live smoke test)
 
