@@ -26,20 +26,20 @@ Phase 1 — listener skeleton + engine wiring:
 - [x] Keep-alive via `launchd` (`ops/install-launchd.sh`).
 - [x] **Bonus (early slice of 2.5):** reactive chat path — Brokk replies to greetings / @-mentions / replies, scoped to the FF group. Live-tested.
 
-## Sprint 2 — Capture in shadow mode (PRD Phase 2 + 2.5 + 2.6) ← IN PROGRESS
+## Sprint 2 — Capture in shadow mode (PRD Phase 2 + 2.5 + 2.6) ✅ capture live behind `CAPTURE_ENABLED`
 
 **Goal:** the bot silently captures channel knowledge to the vault and responds to @-mentions, with the
 source boundary enforced — but posts nothing proactively.
 
-Built + unit-tested on branch `sprint-2-capture` (NOT wired into the live listener yet — enabling it
-writes real notes into the vault, so it awaits Nathan's review):
+Built + unit-tested on branch `sprint-2-capture`, then wired into the listener behind
+`CAPTURE_ENABLED` (off by default):
 - [x] **(2.6) Source-boundary resolver** (`src/vault/sourceBoundary.ts`): native (path / `studio`) + adjacent (`ff_share`), deny-by-default, confidential-callout redaction. 13 tests. **Must gate any posting.**
 - [x] Vault writers (`src/vault/writer.ts`): Foreman's Log daily note + sections, action-item `#task` notes, append-or-create / never-overwrite. 8 tests.
 - [x] Debounce-on-lull trigger (`src/listener/debounce.ts`): idle + max-wait + msg-cap. 8 tests.
 - [x] Engine classification (`src/capture/classify.ts`): engine returns JSON only; defensive parse. Vault-write orchestration (`src/capture/writeCapture.ts`) + shadow-mode pipeline (`src/capture/pipeline.ts`). 7 tests.
 
-Still to do before capture goes live:
-- [ ] **Wire** the debouncer + capture pipeline into the listener loop (feed group messages → debounce → classify → write), gated by `SHADOW_MODE`.
+Follow-ups:
+- [x] **Wire** the debouncer + capture pipeline into the listener loop (feed group messages → debounce → classify → write), gated by `SHADOW_MODE`.
 - [ ] Disable Telegram privacy mode (or make admin) so the bot sees all messages for passive capture.
 - [ ] Nathan reviews capture quality + vault-write locations on real traffic before flipping on.
 - [ ] `_Index` roll-up of the review queue; decision appends routed to the right canonical note.
@@ -52,11 +52,13 @@ Still to do before capture goes live:
 > access + proactive DM. See `docs/ASSISTANT.md` for the vision, trust model, and auth
 > decision (one Google OAuth covers Calendar+Gmail+Drive).
 
-- [ ] `getFile` download (graceful on 20 MB limit; log oversize) → summarize → Docs note.
-- [ ] Engine extracts/summarizes PDF/DOCX/PPTX → Docs notes.
-- [ ] Google Drive read (links + shared docs) via a `gdrive` skill.
-- [ ] Google Calendar read (answer invite/availability questions; flag to DM).
-- [ ] Proactive DM nudges to Nathan for things needing his eyes.
+- [x] `getFile` download (graceful on 20 MB limit) → extract → one Inbox `doc` entry per file
+      (`src/documents/ingest.ts`). Extraction is mechanical, ahead of the engine.
+- [x] PDF / DOCX / PPTX / ZIP / text extraction (`src/documents/extract.ts`).
+- [x] Google Drive read (links + shared docs): `drive-resolve` / `drive-read` in the `google` skill.
+- [x] Google Calendar + Gmail read (`cal-agenda`, `cal-find`, `mail-search`), DM turns only.
+- [ ] Proactive DM nudges to Nathan for things needing his eyes. (Partial: the persona tells the
+      engine to DM him highlights of ingested docs; there is no separate nudge pass.)
 
 ## Sprint 3.5 — Vault home & FF knowledge base (after Google testing)
 
@@ -65,11 +67,14 @@ Still to do before capture goes live:
 
 - [ ] `vault` skill (read/resolve/search), F10-gated via `sourceBoundary.ts` — read-only first.
 - [ ] `Futures Foundry/CLAUDE.md` charter; answer "what do we know about X?" from the base.
-- [ ] Capture accretion writing into the FF-scoped set (shadow first).
+- [x] Capture stages findings as Inbox entries for the vault's curator agents, never into organized
+      notes (`src/capture/writeCapture.ts`).
 - [ ] Team roster via `telegram:`/`discord:` frontmatter on FF `memory/people/*.md`.
 
 ## Sprint 4 — Autonomous posting + personality (PRD Phase 4)
 
+- [x] Speaking up unprompted: triage returns a `respond` verdict, the heavy model composes or
+      vetoes with `SKIP`; shadow mode, `MUTE` and a per-day cap gate it (`src/capture/respond.ts`).
 - [ ] Insight/question generation + confidence scoring + guardrail checks (§5 incl. source boundary);
       escalate from Haiku to a larger model only when posting.
 - [ ] Personality layer: persona prompt + `PERSONALITY_LEVEL` dial; GIF tool (Giphy/Tenor →
@@ -78,18 +83,24 @@ Still to do before capture goes live:
 - [ ] Audit log of every post with reasoning + source notes.
 - [ ] Flip shadow-mode off once calibrated.
 
+## Off-plan — herdr agent relay ✅ (2026-11-25)
+
+Claude Code agents in herdr panes text Nathan through Brokk's DM (`brokk ask` / `brokk notify`),
+and his swipe-reply is typed back into that pane. From the DM, Brokk can list, peek at and tap
+agents. Design + rules: `docs/AGENT-RELAY.md`.
+
 ## Sprint 5 — Digest & ops (PRD Phase 5)
 
 - [ ] Daily catch-up digest (post + write to Foreman's Log).
 - [ ] Monitoring/alerting on listener crash or Claude Code auth/limit errors.
-- [ ] Per-hour `claude -p` call cap to protect Nathan's coding usage budget.
+- [x] Per-hour `claude -p` call cap to protect Nathan's coding usage budget (built in Sprint 1:
+      `src/engine/rateLimit.ts`, `CLAUDE_CALLS_PER_HOUR`).
 
 ---
 
 ## Working notes
 
-- [ ] **First task:** Sprint 1 / Phase 1 — scaffold the TS project + tsconfig before any feature code.
-      Phase 0 access items are Nathan's; unblock them in parallel (see `PROJECT_BRIEF.md`).
+- [x] **First task:** Sprint 1 / Phase 1 — scaffold the TS project + tsconfig before any feature code.
 - [x] **DM chat env var name was inconsistent.** `.env` defines `TELEGRAM_DM_CHAT_ID`, but
       `loadSkillConfig()` read only `TELEGRAM_DM_CHAT` (which `runClaude`'s `buildEnv()` injects
       into the engine's child). The live path worked; the skill CLI run by hand against `.env`

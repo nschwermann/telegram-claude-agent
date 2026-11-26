@@ -1,16 +1,13 @@
 # Foundry Bot — Project Brief (handoff)
 
-> Snapshot generated at kickoff on 2026-06-30. The **brain** remains source of truth for status and
-> people — see `<VAULT_PATH>/Futures Foundry/Projects/Foundry Bot.md`.
-> The **PRD** is the authoritative spec. This doc is your starting point as the building agent;
-> `docs/SPRINTS.md` tells you what to build first.
+> **Historical:** the kickoff snapshot from 2026-06-30, kept for the record. Where it disagrees
+> with the code or `docs/ARCHITECTURE.md`, those win. Notably the Telegram MCP server below was
+> replaced by a Claude Code skill (ADR-004). Status and people live in the owner's vault; the
+> authoritative PRD and source-scope guidelines live there too.
 
 - **Studio:** Futures Foundry
 - **Client:** Internal tooling (no external client)
-- **Repo:** `~/Projects/foundry-bot` (internal disk — launchd)
-- **Canonical note:** `<VAULT_PATH>/Futures Foundry/Projects/Foundry Bot.md`
-- **Full PRD (authoritative spec):** `<VAULT_PATH>/Futures Foundry/Projects/Foundry Bot/PRD — Foundry Telegram Bot.md`
-- **Source-scope rules:** `<VAULT_PATH>/Futures Foundry/Projects/Foundry Bot/Source Scope & Labeling Guidelines.md`
+- **Repo:** `~/Projects/foundry-bot` (internal disk, so launchd can start it at login)
 
 ## Product in one line
 

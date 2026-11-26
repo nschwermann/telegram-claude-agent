@@ -46,8 +46,8 @@ Nathan: "what's the invoices agent doing?" ──► Brokk engine (DM turn) ─�
   spoke. An agent texting mid-turn would make the count look like a send.
 - **Node ABI.** Every CLI (`bin/brokk`, `bin/foundry-tg`, `bin/foundry-google`,
   `bin/foundry-agents`) runs through `bin/pinned-node.sh`, never `node` on PATH. claude -p's
-  Bash tool uses a login shell, and `~/.zprofile` puts Hermes's Node 22 first. better-sqlite3
-  is built for Node 24, so on 22 every engine send failed with `NODE_MODULE_VERSION`, and that
+  Bash tool uses a login shell, and on the original host `~/.zprofile` put another tool's
+  bundled Node 22 first. better-sqlite3 is built for Node 24, so on 22 every engine send failed with `NODE_MODULE_VERSION`, and that
   binary also triggered macOS file-access prompts (found 2026-11-25).
 
 ## Config (`.env`)

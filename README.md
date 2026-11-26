@@ -12,7 +12,7 @@ and acts as a remote control for the owner's coding agents.
 | **Reactive replies** | @-mentions, replies and greetings in the group, and every DM message, run a `claude -p` turn that answers through the `telegram` skill. Each chat keeps a resumable session (24 h) so he remembers the conversation. |
 | **Passive capture** | Messages are debounced into bursts. A Haiku triage classifies each burst (decision / action / doc / follow-up / nothing), and deterministic, tested code writes the results into an Obsidian vault Inbox. It never overwrites human edits. |
 | **Speaking up unprompted** | The same triage can decide a burst warrants a reply. Capped per day, with a `MUTE` kill switch and a shadow mode for calibration. |
-| **Document ingestion** | Files dropped in the channel (PDF, DOCX, XLSX, PPTX, ZIP, text) and Drive links are downloaded, extracted and summarized into the vault. |
+| **Document ingestion** | Files dropped in the channel (PDF, DOCX/DOC/RTF/ODT/HTML, PPTX, ZIP, text) and Drive links (plus Google Docs and Sheets) are downloaded, extracted and filed into the vault Inbox. |
 | **Personal assistant (DM)** | Read-only Google Calendar, Gmail and Drive, to answer "did that invite land?" or "did they email me?". |
 | **Agent relay** | Claude Code agents running in [herdr](https://herdr.dev) panes text the owner (`brokk ask` / `brokk notify`). His swipe-reply is typed back into that agent's pane. From the DM, Brokk can list, peek at and tap agents, and show what's waiting on him. See [`docs/AGENT-RELAY.md`](docs/AGENT-RELAY.md). |
 
@@ -40,9 +40,11 @@ Key design choices (full log in [`docs/DECISIONS.md`](docs/DECISIONS.md)):
   CLIs that run may use.
 - **The listener owns the Telegram offset** in SQLite. A batch's ingest and checkpoint advance
   happen in one transaction, so a crash loses nothing and replays dedupe.
-- **Data boundary.** The engine can read the whole vault, but it may only *share* material
-  scoped to the team (`src/vault/sourceBoundary.ts`). Personal and cross-domain content never
-  reaches the group.
+- **Data boundary.** The engine works inside the whole vault, but it may only *share* material
+  scoped to the team. Today the persona prompt, the skills' guardrails and the per-run tool
+  allowlist carry that rule (the agents skill exists only on the owner's DM turns). The deny-by-default resolver that will
+  gate vault-sourced posts, `src/vault/sourceBoundary.ts`, is built and tested but not yet wired
+  into a posting path (see `docs/VAULT-HOME.md`).
 - **Pinned Node.** better-sqlite3 is a native module, so every CLI runs through
   `bin/pinned-node.sh`, which uses the same Node as the LaunchAgent, never `node` from `PATH`.
 

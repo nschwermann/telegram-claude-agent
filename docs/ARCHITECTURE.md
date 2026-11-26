@@ -12,11 +12,12 @@ notice when the engine should run and to relay text in and out.
 
 - **Listener/bridge:** TypeScript / Node.js (Nathan's strongest). Telegram via **grammY**. Persistent
   `getUpdates` long-poll loop; in-process debounce timer for the proactive pass.
-- **Telegram MCP server:** a local MCP server (`@modelcontextprotocol/sdk`) wrapping Telegram ops as
-  tools — `get_new_messages`, `download_file`, `send_message`, `send_animation` — so the engine reads/
-  posts the channel via clean tool calls. Reusable by Cowork later; not a substitute for the listener.
-- **Engine:** **`claude -p`** (headless Claude Code CLI), working dir = the Obsidian vault, Telegram MCP
-  attached. Auth swappable via `CLAUDE_AUTH_MODE` (`subscription` default | `apikey`). **Haiku** for
+- **Telegram tools for the engine:** planned as a local MCP server; shipped instead as a Claude Code
+  **skill** (`foundry-tg` CLI + `SKILL.md`, ADR-004) with `get-new-messages`, `read-file`,
+  `download-file`, `send-message`, `send-animation`. Sibling skills: `google` (Calendar/Gmail/Drive,
+  read-only) and `agents` (the herdr relay controls, owner's DM only).
+- **Engine:** **`claude -p`** (headless Claude Code CLI), working dir = the Obsidian vault, skills
+  loaded per run with `--plugin-dir`. Auth swappable via `CLAUDE_AUTH_MODE` (`subscription` default | `apikey`). **Haiku** for
   triage/classification; escalate to a larger model only when posting or writing a substantive summary.
 - **State:** **better-sqlite3** — checkpoint, processed-update dedup, post audit log, doc cache,
   `review_items`. Schema in `docs/PRD.md` (Data models).
@@ -49,8 +50,9 @@ and the Source Scope & Labeling Guidelines.
 
 ## System diagram
 
-See the ASCII architecture diagram in brain PRD §7 (listener → reactive/proactive paths → `claude -p`
-engine → Telegram MCP send + vault writes → SQLite state). Reproduce/refine here as the build firms up.
+See the architecture diagram in `README.md` (listener → reactive/proactive paths → `claude -p`
+engine → skill CLIs → Telegram / vault writes → SQLite state) and the relay diagram in
+`AGENT-RELAY.md`.
 
 ## Key technical decisions (ADR-lite)
 

@@ -8,8 +8,7 @@
 > + `_processed/`, with an entry schema) now **exist**. The **Librarian is split into Scribe (ingest) +
 > Bookkeeper (lint)** — see the vault's `_system/Agents.md`. Structure / agent-roster / conventions live in
 > the vault (`CLAUDE.md`, `_system/`); this doc remains the repo-side plan for the code (the `vault`
-> read-skill, Inbox staging, wiring). The hard code anchors below are unchanged. Machine credentials/infra
-> now live in a global **`ops` skill** (`~/.claude/ops/`), not the vault.
+> read-skill, Inbox staging, wiring). The hard code anchors below are unchanged.
 
 ## The brain (as-is)
 Nathan's Obsidian vault is two layers:

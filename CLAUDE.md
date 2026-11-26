@@ -1,28 +1,20 @@
 # Foundry Bot — repo working memory
 
-This is the **code repo** for Foundry Bot (Futures Foundry · internal tooling). It was scaffolded by the
-`/kickoff` skill. Read `PROJECT_BRIEF.md` first, then `docs/SPRINTS.md` for what to build next.
+This is the **code repo** for Foundry Bot, internal tooling for the Futures Foundry founders. Read
+`README.md` for the shape of the system, `docs/ARCHITECTURE.md` + `docs/DECISIONS.md` for why it is
+built this way, and `docs/SPRINTS.md` for what is done and what is next.
 
-The product is **Foreman Brokk** — an always-on Telegram bot for the founders-only Futures Foundry group
-channel. It captures channel knowledge into the Obsidian vault and auto-posts insights/questions back,
-driving the **Claude Code CLI** (`claude -p`) as its reasoning engine. Full spec: the PRD (linked below).
+The product is **Foreman Brokk**, an always-on Telegram bot for a founders-only group channel and the
+owner's private DM. It captures channel knowledge into the owner's Obsidian vault, answers questions
+and (behind shadow mode) speaks up unprompted, driving the **Claude Code CLI** (`claude -p`) as its
+reasoning engine.
 
-## The brain (single source of truth for non-code context)
+## The vault ("the brain"): source of truth for non-code context
 
-Nathan keeps an Obsidian vault ("the brain") that owns all commercial and cross-project context. It
-lives at:
-
-```
-<VAULT_PATH>
-```
-
-For this project specifically:
-- **Canonical note:** `<VAULT_PATH>/Futures Foundry/Projects/Foundry Bot.md`
-- **Work doc / full PRD:** `<VAULT_PATH>/Futures Foundry/Projects/Foundry Bot/PRD — Foundry Telegram Bot.md`
-- **Source-scope rules:** `<VAULT_PATH>/Futures Foundry/Projects/Foundry Bot/Source Scope & Labeling Guidelines.md`
-
-Read those when you need the requirements, scope boundaries, or status. The PRD is the authoritative
-spec — `docs/PRD.md` here is the technical breakdown derived from it, not a replacement.
+The owner keeps an Obsidian vault that owns all commercial and cross-project context: status, people,
+the full product spec, and the source-scope rules. Its path is `VAULT_PATH` in `.env`, and it is the
+engine's working directory. The authoritative PRD and the *Source Scope & Labeling Guidelines* live
+there, not in this repo; `docs/PRD.md` is the technical breakdown derived from them.
 
 ## Separation contract — what lives where
 
@@ -36,6 +28,8 @@ spec — `docs/PRD.md` here is the technical breakdown derived from it, not a re
 
 ## Write-back rule (this repo → brain)
 
+_Owner's workflow: skip it if you are working without access to the vault._
+
 When something happens here that the brain needs to know — a **material technical decision**, a
 **completed sprint/phase**, or a **new blocker** — append a *terse pointer* to the canonical note's
 Status section, and/or create a task in the vault's `Tasks/` folder (`#task`, `project: Foundry Bot`).
@@ -47,9 +41,9 @@ Keep `docs/DECISIONS.md` as the running technical decision log in this repo.
 ## Project-specific guardrails (load-bearing — read before building the posting path)
 
 > [!danger] The bot reads the whole vault, but may only **share** Futures Foundry material to the channel.
-> The `claude -p` engine runs with file access to Nathan's **entire** Obsidian vault — Anumatech,
-> personal, health, financial. **None of that may ever reach the channel.** This is the #1 hard
-> requirement (PRD §5A + `Source Scope & Labeling Guidelines.md`).
+> The `claude -p` engine runs with its working directory in the owner's **entire** Obsidian vault:
+> other businesses, personal life, health, finances. **None of that may ever reach the channel.**
+> This is the #1 hard requirement (PRD §5A + the vault's source-scope guidelines).
 
 - **Allowed source for a channel post** = a note that is **native** (under `Futures Foundry/` *or*
   frontmatter `studio: Futures Foundry`) **or** **adjacent** (frontmatter `ff_share: true`). Everything
@@ -62,16 +56,16 @@ Keep `docs/DECISIONS.md` as the running technical decision log in this repo.
   caught in review.
 - **Shadow mode first:** ship capture-only (write proposed posts to the vault, don't send) for the first
   1–2 weeks. It's a config flag, not a code change. Don't flip live posting on until calibrated.
-- **Auth is swappable:** the engine is `claude -p` on Nathan's **subscription** (no metered API key) —
+- **Auth is swappable:** the engine is `claude -p` on the owner's **subscription** (no metered API key) —
   the hard cost constraint. Build auth behind `CLAUDE_AUTH_MODE` (`subscription` | `apikey`) so a ToS
   change is a config flip, not a rewrite. Use **Haiku for triage**, escalate to a larger model only when
   actually posting or writing a substantive summary, and cap `claude -p` calls per hour.
 
 ## Conventions
 
-- Stack & hosting decisions: see `docs/ARCHITECTURE.md`. This repo was scaffolded **meta-layer only** —
-  scaffold the actual app per those decisions.
+- Stack & hosting decisions: see `docs/ARCHITECTURE.md`.
 - Secrets via `.env` (gitignored); commit a `.env.example` with placeholder keys only.
-- Nathan is strongest in TypeScript + Solidity; match the house style once code exists.
+- TypeScript, strict mode, ESM (`NodeNext`). Match the existing style: small modules, injected
+  dependencies for testability, `node:test` tests next to the code.
 - Vault writes follow vault conventions: YAML frontmatter, `[[wikilinks]]`, Obsidian callouts,
   append-or-create with stable filenames — **never overwrite human edits**.

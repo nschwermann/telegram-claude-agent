@@ -1,9 +1,11 @@
 # Foundry Bot — Technical PRD
 
-> Technical product requirements, derived from the **authoritative PRD** in the brain
-> (`…/Futures Foundry/Projects/Foundry Bot/PRD — Foundry Telegram Bot.md`). The brain owns the canonical
-> spec; this owns the *technical* breakdown for the repo. Read the brain PRD in full before building —
-> this is a buildable distillation, not a replacement. Expand as the build progresses.
+> Technical product requirements, derived from the **authoritative PRD**, which lives in the owner's
+> private vault (not in this repo). The vault owns the canonical spec; this owns the *technical*
+> breakdown for the repo. Section references (§) point into that PRD.
+>
+> Written at kickoff. Where the build diverged, the ADRs in `ARCHITECTURE.md` record why; the
+> biggest is F2: the Telegram MCP server became a Claude Code skill (ADR-004).
 
 ## Overview
 
@@ -26,7 +28,7 @@ Concrete buildable units. Cross-references are to the brain PRD sections.
 - Routes each update: @-mention/reply/command → reactive; else → buffer + reset idle timer.
 - Always-on; keep-alive via `launchd`/`pm2`. The proactive timer is in-process (no cron).
 
-### F2 — Telegram MCP server (§7A)
+### F2 — Telegram MCP server (§7A) — superseded by ADR-004 (a skill CLI, not a server)
 - Local MCP server wrapping Telegram ops as tools: `get_new_messages`, `download_file`, `send_message`
   (and `send_animation` for GIFs). Used by the `claude -p` engine; reusable by Cowork later.
 - Does **not** replace the listener (pull-based; can't start a session).
