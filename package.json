@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Foreman Brokk — always-on Telegram bot for the Futures Foundry channel; captures channel knowledge into the Obsidian vault and drives claude -p as its engine.",
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
   },
   "scripts": {
     "dev": "tsx watch src/index.ts",

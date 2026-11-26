@@ -1,0 +1,5 @@
+# pnpm 10+ blocks dependency build scripts unless they are approved. better-sqlite3 needs its
+# install script to fetch or compile the native binding; esbuild (via tsx) needs its postinstall.
+allowBuilds:
+  better-sqlite3: true
+  esbuild: true
