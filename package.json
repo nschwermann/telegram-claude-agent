@@ -1,9 +1,10 @@
 {
   "name": "foundry-bot",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "type": "module",
-  "description": "Foreman Brokk — always-on Telegram bot for the Futures Foundry channel; captures channel knowledge into the Obsidian vault and drives claude -p as its engine.",
+  "description": "Foreman Brokk — an always-on Telegram agent for a small team's group chat and its owner's DM, driving the Claude Code CLI (claude -p): captures channel knowledge into an Obsidian vault and relays the owner's herdr coding agents.",
   "engines": {
     "node": ">=24"
   },
