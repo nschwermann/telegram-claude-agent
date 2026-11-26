@@ -8,7 +8,8 @@
 //      resolves them before injecting), so loadSkillConfig() is intentionally minimal.
 import 'dotenv/config';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { z } from 'zod';
 
 export class ConfigError extends Error {
@@ -45,13 +46,15 @@ const appSchema = z.object({
   telegramBotToken: z.string().min(1, 'TELEGRAM_BOT_TOKEN is required'),
   // Primary channel = the FF group (the "channel" the F10 boundary governs).
   telegramChatId: z.coerce.number({ message: 'TELEGRAM_CHAT_ID is required (numeric)' }).int(),
-  // Optional: Nathan's private DM with the bot, for testing. Positive number (= his user id).
+  // Optional: the owner's private DM with the bot. Positive number (= the owner's user id).
   telegramDmChatId: z.coerce.number().int().optional(),
 
   // --- Claude engine ---
   claudeAuthMode: z.enum(['subscription', 'apikey']).default('subscription'),
   anthropicApiKey: z.string().min(1).optional(),
-  claudeBin: z.string().default('~/.local/bin/claude'),
+  // Absolute path: launchd starts the listener with a minimal PATH. Defaults to the
+  // Claude Code installer's location.
+  claudeBin: z.string().default(join(homedir(), '.local/bin/claude')),
   claudeModelTriage: z.string().default('haiku'),
   claudeModelHeavy: z.string().default('sonnet'),
   claudeTimeoutMs: z.coerce.number().int().positive().default(300_000),
@@ -61,7 +64,7 @@ const appSchema = z.object({
   // --- Vault ---
   vaultPath: z.string().min(1, 'VAULT_PATH is required'),
 
-  // --- Listener timing (debounce unused until Sprint 2) ---
+  // --- Listener timing (long-poll + capture debounce) ---
   pollTimeoutS: z.coerce.number().int().positive().default(50),
   debounceIdleMs: z.coerce.number().int().positive().default(60_000),
   debounceMaxWaitMs: z.coerce.number().int().positive().default(600_000),
