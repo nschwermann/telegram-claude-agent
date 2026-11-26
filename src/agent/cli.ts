@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { openDb } from '../db/index.js';
 import { migrate } from '../db/migrate.js';
 import { AgentRelayRepo, type AgentMessageKind } from '../db/repos/agentRelay.js';
-import { herdr } from '../herdr/client.js';
+import { herdr, loadDirectory } from '../herdr/client.js';
 import { agentLabel, formatForTelegram } from '../herdr/relay.js';
 import { makeApi } from '../telegram/client.js';
 
@@ -107,9 +107,10 @@ async function main(): Promise<number> {
   let session: string | null = null;
   if (paneId) {
     try {
-      const [agent, workspaces] = await Promise.all([herdr.getAgent(paneId), herdr.listWorkspaces()]);
+      const dir = await loadDirectory(herdr);
+      const agent = dir.agents.find((a) => a.paneId === paneId) ?? null;
       if (agent) {
-        label = agentLabel(agent, workspaces);
+        label = agentLabel(agent, dir);
         session = agent.session;
       }
     } catch {
@@ -157,7 +158,7 @@ async function main(): Promise<number> {
     const api = makeApi(env.botToken);
     let sent: { message_id: number };
     try {
-      sent = await api.sendMessage(env.dmChatId, formatForTelegram(kind, label, paneId, text), {
+      sent = await api.sendMessage(env.dmChatId, formatForTelegram(kind, label, text), {
         link_preview_options: { is_disabled: true },
         // Explicit: an agent's text is meant to buzz Nathan's phone (Telegram's default too).
         disable_notification: false,

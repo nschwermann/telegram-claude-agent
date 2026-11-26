@@ -26,6 +26,19 @@ export interface HerdrWorkspace {
   number: number;
 }
 
+export interface HerdrTab {
+  tabId: string;
+  workspaceId: string;
+  label: string;
+}
+
+/** Everything needed to name an agent the way Nathan sees it in herdr. */
+export interface HerdrDirectory {
+  workspaces: HerdrWorkspace[];
+  tabs: HerdrTab[];
+  agents: HerdrAgent[];
+}
+
 export class HerdrError extends Error {
   constructor(
     message: string,
@@ -40,6 +53,7 @@ export interface Herdr {
   listAgents(): Promise<HerdrAgent[]>;
   getAgent(paneId: string): Promise<HerdrAgent | null>;
   listWorkspaces(): Promise<HerdrWorkspace[]>;
+  listTabs(): Promise<HerdrTab[]>;
   readAgent(paneId: string, lines: number): Promise<string>;
   promptAgent(paneId: string, text: string): Promise<void>;
 }
@@ -140,6 +154,12 @@ export const herdr: Herdr = {
     return ws.map((w) => ({ workspaceId: w.workspace_id ?? '', label: w.label ?? '', number: w.number ?? 0 }));
   },
 
+  async listTabs() {
+    const r = await runJson(['tab', 'list']);
+    const tabs = (r.tabs as { tab_id?: string; workspace_id?: string; label?: string }[]) ?? [];
+    return tabs.map((t) => ({ tabId: t.tab_id ?? '', workspaceId: t.workspace_id ?? '', label: t.label ?? '' }));
+  },
+
   async readAgent(paneId, lines) {
     const { stdout, code } = await run([
       'agent',
@@ -169,3 +189,9 @@ export const herdr: Herdr = {
     await runJson(['agent', 'prompt', paneId, text], 20_000);
   },
 };
+
+/** Fetch workspaces, tabs and agents in one go (for labelling / matching agents). */
+export async function loadDirectory(hd: Herdr): Promise<HerdrDirectory> {
+  const [workspaces, tabs, agents] = await Promise.all([hd.listWorkspaces(), hd.listTabs(), hd.listAgents()]);
+  return { workspaces, tabs, agents };
+}

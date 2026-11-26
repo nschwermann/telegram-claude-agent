@@ -6,7 +6,7 @@
 // Mac. Inbound text is only ever accepted from Nathan's own DM (chat id == his user id, and the
 // sender id must match). Outbound only ever goes to that DM.
 import type { AgentDeliveryRow, AgentMessageRow, AgentRelayRepo } from '../db/repos/agentRelay.js';
-import type { Herdr, HerdrAgent, HerdrWorkspace } from './client.js';
+import type { Herdr, HerdrAgent, HerdrDirectory } from './client.js';
 import { HerdrError } from './client.js';
 
 /** Everything typed into a pane is ONE line. herdr submits multi-line text as a bracketed
@@ -44,22 +44,30 @@ export function formatTapForPane(text: string): string {
   );
 }
 
-/** Human label for a pane: "<workspace> › <tab/agent title>". */
-export function agentLabel(agent: Pick<HerdrAgent, 'workspaceId' | 'title' | 'name' | 'cwd'>, workspaces: HerdrWorkspace[]): string {
-  const ws = workspaces.find((w) => w.workspaceId === agent.workspaceId)?.label;
+/** Human label for a pane, as Nathan sees it in herdr: "<workspace> - <tab name>", e.g.
+ *  "Brain - brokk dev". When several agents share the tab, the agent's own name / session
+ *  title is appended to tell them apart. Pane ids (w3:p36) mean nothing to him. */
+export function agentLabel(
+  agent: Pick<HerdrAgent, 'paneId' | 'workspaceId' | 'tabId' | 'title' | 'name' | 'cwd'>,
+  dir: Pick<HerdrDirectory, 'workspaces' | 'tabs'> & { agents?: HerdrAgent[] },
+): string {
+  const ws = dir.workspaces.find((w) => w.workspaceId === agent.workspaceId)?.label;
+  const tab = dir.tabs.find((t) => t.tabId === agent.tabId)?.label;
   const cwdBase = agent.cwd ? agent.cwd.split('/').filter(Boolean).at(-1) : undefined;
-  const title = agent.name ?? (agent.title && agent.title !== 'Claude Code' ? agent.title : cwdBase ?? agent.title);
-  return [ws, title].filter(Boolean).join(' › ') || 'agent';
+  const own = agent.name ?? (agent.title && agent.title !== 'Claude Code' ? agent.title : cwdBase ?? agent.title);
+  const shared = (dir.agents ?? []).filter((a) => a.tabId === agent.tabId && a.paneId !== agent.paneId).length > 0;
+  const where = tab ? (shared && own && own !== tab ? `${tab} (${own})` : tab) : own;
+  return [ws, where].filter(Boolean).join(' - ') || 'agent';
 }
 
 /** The text Nathan sees in Telegram. Plain text (no parse mode) so nothing needs escaping. */
-export function formatForTelegram(kind: 'ask' | 'notify', label: string, paneId: string | null, text: string): string {
-  const head = kind === 'ask' ? `❓ ${label}` : `📣 ${label}`;
+export function formatForTelegram(kind: 'ask' | 'notify', label: string, text: string): string {
+  const head = kind === 'ask' ? `❓ [${label}]` : `📣 [${label}]`;
   const foot =
     kind === 'ask'
       ? '↩️ Swipe-reply to answer.'
       : '↩️ Swipe-reply to send it a follow-up.';
-  return `${head}${paneId ? `  [${paneId}]` : ''}\n\n${text}\n\n${foot}`;
+  return `${head}\n\n${text}\n\n${foot}`;
 }
 
 export type DeliveryOutcome =
@@ -126,15 +134,15 @@ function errText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/** Resolve a free-text agent reference ("invoices", "acme", "w1:pBA") to candidate panes.
- *  Exact pane id wins; otherwise case-insensitive substring over label, title, name, cwd. */
-export function matchAgents(query: string, agents: HerdrAgent[], workspaces: HerdrWorkspace[]): HerdrAgent[] {
+/** Resolve a free-text agent reference ("brokk dev", "invoices", "w1:pBA") to candidate panes.
+ *  Exact pane id wins; otherwise case-insensitive substring over label, tab, title, name, cwd. */
+export function matchAgents(query: string, dir: HerdrDirectory): HerdrAgent[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
-  const exact = agents.filter((a) => a.paneId.toLowerCase() === q);
+  const exact = dir.agents.filter((a) => a.paneId.toLowerCase() === q);
   if (exact.length > 0) return exact;
-  return agents.filter((a) => {
-    const hay = [agentLabel(a, workspaces), a.title, a.name ?? '', a.cwd ?? '']
+  return dir.agents.filter((a) => {
+    const hay = [agentLabel(a, dir), a.title, a.name ?? '', a.cwd ?? '']
       .join(' \u0000 ')
       .toLowerCase();
     return hay.includes(q);

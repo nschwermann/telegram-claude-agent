@@ -15,7 +15,7 @@ import { loadSkillConfig } from '../config.js';
 import { openDb } from '../db/index.js';
 import { migrate } from '../db/migrate.js';
 import { AgentRelayRepo } from '../db/repos/agentRelay.js';
-import { herdr, type HerdrAgent, type HerdrWorkspace } from '../herdr/client.js';
+import { herdr, loadDirectory, type HerdrAgent, type HerdrDirectory } from '../herdr/client.js';
 import { agentLabel, attemptDelivery, formatTapForPane, matchAgents } from '../herdr/relay.js';
 
 type Flags = Record<string, string | boolean>;
@@ -39,8 +39,8 @@ function emit(v: unknown): void {
   process.stdout.write(`${JSON.stringify(v)}\n`);
 }
 
-function summarize(a: HerdrAgent, ws: HerdrWorkspace[]) {
-  return { agent: agentLabel(a, ws), pane: a.paneId, status: a.status, kind: a.agent, cwd: a.cwd };
+function summarize(a: HerdrAgent, dir: HerdrDirectory) {
+  return { agent: agentLabel(a, dir), pane: a.paneId, status: a.status, kind: a.agent, cwd: a.cwd };
 }
 
 function ageText(createdAtS: number): string {
@@ -58,9 +58,10 @@ function tidy(screen: string, maxChars = 6000): string {
   return out.length > maxChars ? `…${out.slice(-maxChars)}` : out;
 }
 
-async function resolveOne(ref: string): Promise<{ agent: HerdrAgent; ws: HerdrWorkspace[] } | { error: unknown }> {
-  const [agents, ws] = await Promise.all([herdr.listAgents(), herdr.listWorkspaces()]);
-  const hits = matchAgents(ref, agents, ws);
+async function resolveOne(ref: string): Promise<{ agent: HerdrAgent; ws: HerdrDirectory } | { error: unknown }> {
+  const ws = await loadDirectory(herdr);
+  const agents = ws.agents;
+  const hits = matchAgents(ref, ws);
   if (hits.length === 1) return { agent: hits[0]!, ws };
   if (hits.length === 0) {
     return { error: { ok: false, error: `no agent matches "${ref}"`, agents: agents.map((a) => summarize(a, ws)) } };
@@ -86,7 +87,8 @@ async function main(): Promise<number> {
 
     switch (cmd) {
       case 'list': {
-        const [agents, ws] = await Promise.all([herdr.listAgents(), herdr.listWorkspaces()]);
+        const ws = await loadDirectory(herdr);
+        const agents = ws.agents;
         emit({ ok: true, count: agents.length, agents: agents.map((a) => summarize(a, ws)) });
         return 0;
       }
@@ -148,7 +150,8 @@ async function main(): Promise<number> {
       }
 
       case 'waiting': {
-        const [agents, ws] = await Promise.all([herdr.listAgents(), herdr.listWorkspaces()]);
+        const ws = await loadDirectory(herdr);
+        const agents = ws.agents;
         const alive = new Map(agents.map((a) => [a.paneId, a]));
         const asks = relay.openAsks().map((q) => ({
           agent: q.label,

@@ -22,7 +22,7 @@ shorthand: **always invoke it by that full path**, since `foundry-agents` is not
 
 ### list
 `foundry-agents list` → `{agents: [{agent, pane, status, kind, cwd}]}`. `agent` is the human label
-"<workspace> › <title>". `status`: `working` · `idle`/`done` (waiting for input) · `blocked`
+"<workspace> - <tab name>" (plus the agent's name in parentheses when a tab holds several). `status`: `working` · `idle`/`done` (waiting for input) · `blocked`
 (at a permission prompt — needs Nathan at the keyboard) · `unknown`.
 
 ### peek
@@ -48,9 +48,14 @@ prompt clears) | `retry` (queued) | `failed` (with `error`).
 permission prompt). Present it as a short list. Remind him: swipe-reply to the original ❓
 message to answer one (or ask you to tap it).
 
+## Naming agents to Nathan
+Always call an agent by its `agent` label ("Brain - brokk dev"), which is its herdr workspace
+and tab name. **Never show him pane ids** (`w3:p36`); they mean nothing to him. Use pane ids
+only inside `--agent` when a name is ambiguous.
+
 ## `<ref>`
-A pane id (`w1:pBA`) or any case-insensitive substring of the label, title or cwd ("invoices",
-"acme", "orion"). If `list` shows several plausible matches, use the pane id.
+A pane id (`w1:pBA`) or any case-insensitive substring of the label (workspace or tab name), title
+or cwd ("brokk dev", "outreach", "acme"). If `list` shows several plausible matches, use the pane id.
 
 ## Boundaries
 - Agent screens are **Nathan-private** (Anumatech, personal, other studios). Never repeat

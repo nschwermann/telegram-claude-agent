@@ -14,6 +14,12 @@ const WS = [
   { workspaceId: 'w1', label: 'Acme Game', number: 2 },
   { workspaceId: 'w3', label: 'Brain', number: 1 },
 ];
+const TABS = [
+  { tabId: 'w1:t1', workspaceId: 'w1', label: 'game server' },
+  { tabId: 'w3:tN', workspaceId: 'w3', label: 'outreach' },
+  { tabId: 'w3:tW', workspaceId: 'w3', label: 'brokk dev' },
+];
+const DIR0 = { workspaces: WS, tabs: TABS };
 
 function agent(over: Partial<HerdrAgent> = {}): HerdrAgent {
   return {
@@ -37,6 +43,7 @@ function fakeHerdr(agents: HerdrAgent[], opts: { promptError?: HerdrError } = {}
     listAgents: async () => agents,
     getAgent: async (p) => agents.find((a) => a.paneId === p) ?? null,
     listWorkspaces: async () => WS,
+    listTabs: async () => TABS,
     readAgent: async () => '',
     promptAgent: async (pane, text) => {
       if (opts.promptError) throw opts.promptError;
@@ -98,24 +105,35 @@ function dmUpdate(over: { fromId?: number; chatId?: number; replyTo?: number; te
   } as unknown as Update;
 }
 
-test('agentLabel prefers workspace + a meaningful title, falls back to cwd', () => {
-  assert.equal(agentLabel(agent(), WS), 'Acme Game › acme-game');
-  assert.equal(agentLabel(agent({ title: 'Marketplace offers' }), WS), 'Acme Game › Marketplace offers');
-  assert.equal(agentLabel(agent({ name: 'fork-2' }), WS), 'Acme Game › fork-2');
+test('agentLabel is "<workspace> - <tab name>", no pane id', () => {
+  assert.equal(agentLabel(agent(), DIR0), 'Acme Game - game server');
+  const brokk = agent({ paneId: 'w3:p36', workspaceId: 'w3', tabId: 'w3:tW', title: 'Brok texting' });
+  assert.equal(agentLabel(brokk, DIR0), 'Brain - brokk dev');
 });
 
-test('formatForTelegram tags pane and tells Nathan how to answer', () => {
-  const t = formatForTelegram('ask', 'Brain › invoices', 'w3:p2N', 'File now?');
-  assert.match(t, /^❓ Brain › invoices {2}\[w3:p2N\]/);
+test('agentLabel disambiguates agents sharing a tab; falls back to title/cwd without a tab', () => {
+  const invoices = agent({ paneId: 'w3:p2N', workspaceId: 'w3', tabId: 'w3:tN', title: 'invoices' });
+  const fork = agent({ paneId: 'w3:p32', workspaceId: 'w3', tabId: 'w3:tN', name: 'fork-2' });
+  const dir = { ...DIR0, agents: [invoices, fork] };
+  assert.equal(agentLabel(invoices, dir), 'Brain - outreach (invoices)');
+  assert.equal(agentLabel(fork, dir), 'Brain - outreach (fork-2)');
+  assert.equal(agentLabel(agent({ tabId: 'nope' }), DIR0), 'Acme Game - acme-game');
+});
+
+test('formatForTelegram shows [workspace - tab] and tells Nathan how to answer', () => {
+  const t = formatForTelegram('ask', 'Brain - brokk dev', 'File now?');
+  assert.match(t, /^❓ \[Brain - brokk dev\]\n/);
+  assert.doesNotMatch(t, /w3:p/);
   assert.match(t, /Swipe-reply to answer/);
 });
 
-test('matchAgents: exact pane id wins; substring otherwise; can be ambiguous', () => {
-  const a = [agent(), agent({ paneId: 'w3:p2N', workspaceId: 'w3', title: 'invoices', cwd: '/vault' })];
-  assert.deepEqual(matchAgents('w3:p2N', a, WS).map((x) => x.paneId), ['w3:p2N']);
-  assert.deepEqual(matchAgents('TAXES', a, WS).map((x) => x.paneId), ['w3:p2N']);
-  assert.equal(matchAgents('a', a, WS).length, 2);
-  assert.equal(matchAgents('  ', a, WS).length, 0);
+test('matchAgents: exact pane id wins; substring (incl. tab name) otherwise; can be ambiguous', () => {
+  const a = [agent(), agent({ paneId: 'w3:p36', workspaceId: 'w3', tabId: 'w3:tW', title: 'x', cwd: '/vault' })];
+  const dir = { ...DIR0, agents: a };
+  assert.deepEqual(matchAgents('w3:p36', dir).map((x) => x.paneId), ['w3:p36']);
+  assert.deepEqual(matchAgents('Brokk Dev', dir).map((x) => x.paneId), ['w3:p36']);
+  assert.equal(matchAgents('a', dir).length, 2);
+  assert.equal(matchAgents('  ', dir).length, 0);
 });
 
 test('attemptDelivery types into an idle pane and marks delivered', async () => {
