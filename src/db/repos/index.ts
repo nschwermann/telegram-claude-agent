@@ -1,4 +1,5 @@
 import type { DB } from '../index.js';
+import { AgentRelayRepo } from './agentRelay.js';
 import { ChatSessionsRepo } from './chatSessions.js';
 import { CheckpointRepo } from './checkpoint.js';
 import { DocumentsRepo } from './documents.js';
@@ -8,6 +9,7 @@ import { PostsRepo } from './posts.js';
 import { ReviewItemsRepo } from './reviewItems.js';
 
 export interface Repos {
+  agentRelay: AgentRelayRepo;
   checkpoint: CheckpointRepo;
   messages: MessagesRepo;
   documents: DocumentsRepo;
@@ -19,6 +21,7 @@ export interface Repos {
 
 export function makeRepos(db: DB): Repos {
   return {
+    agentRelay: new AgentRelayRepo(db),
     checkpoint: new CheckpointRepo(db),
     messages: new MessagesRepo(db),
     documents: new DocumentsRepo(db),
@@ -30,6 +33,7 @@ export function makeRepos(db: DB): Repos {
 }
 
 export {
+  AgentRelayRepo,
   ChatSessionsRepo,
   CheckpointRepo,
   DocumentsRepo,

@@ -19,6 +19,7 @@
 | 2026-06-30 | Capture: engine is a pure JSON classifier; vault writes are deterministic via a tested writer | Keeps never-overwrite guarantees in our code, not the model; no broad file tools for the engine | `src/capture/`, `src/vault/writer.ts` |
 | 2026-06-30 | F10 source-boundary resolver = deny-by-default + confidential-callout redaction | The #1 hard requirement; pure/tested, must gate any posting | `src/vault/sourceBoundary.ts` |
 | 2026-06-30 | Sprint 2 capture built + tested but NOT wired live | Enabling writes real vault notes — awaits Nathan's review of quality + locations | `docs/SPRINTS.md`, branch `sprint-2-capture` |
+| 2026-11-25 | **herdr agent relay**: Claude agents in herdr panes text Nathan via Brokk's DM (`brokk ask/notify`); his swipe-reply is typed back into the pane with `herdr agent prompt`; in his DM Brokk can list / peek / tap agents and show what's waiting | Wake-the-agent beats blocking (answers can take hours; Bash caps at 10 min). Inbound accepted only from Nathan's DM + user id; tap only on his words; queue + retry for panes at a permission prompt; session-id check so an answer never lands on a reused pane. Separate tables, not `posts` — `session.ts` counts posts rows to detect a send | `docs/AGENT-RELAY.md`, `src/herdr/`, `src/listener/agentReplies.ts` |
 
 _Append rows as decisions are made. For larger decisions, write a full ADR in `ARCHITECTURE.md` and
 link it here._

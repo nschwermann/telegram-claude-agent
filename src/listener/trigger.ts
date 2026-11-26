@@ -12,6 +12,7 @@ import { childLogger } from '../logger.js';
 import type { Api } from '../telegram/client.js';
 import { isSkipDecision } from '../engine/skip.js';
 import { deliverReply } from '../telegram/deliver.js';
+import { isFromNathanDm } from './agentReplies.js';
 
 const log = childLogger('trigger');
 
@@ -113,6 +114,7 @@ export function makeReactiveTrigger(deps: TriggerDeps) {
 
     const chatId = m.chat.id;
     const isDm = m.chat.type === 'private';
+    const fromNathanDm = isFromNathanDm(m, deps.cfg.telegramDmChatId);
     log.info({ messageId: m.message_id, chatId, from: senderName(m) }, 'reactive trigger; invoking engine');
 
     const msgText = m.text ?? m.caption ?? '';
@@ -122,9 +124,11 @@ export function makeReactiveTrigger(deps: TriggerDeps) {
       { cfg: deps.cfg, repos: deps.repos, botUsername: deps.botUsername },
       {
         chatId,
-        prompt: buildTurnPrompt(senderName(m), msgText, m.message_id, isDm, attachments),
+        prompt: buildTurnPrompt(senderName(m), msgText, m.message_id, isDm, attachments, fromNathanDm),
         model: deps.cfg.claudeModelHeavy, // Sonnet 5 for substantive replies
         enableGoogle: true, // Calendar/Gmail/Drive read, in group + DM
+        // herdr agent controls: Nathan's own DM only (chat id == his user id, sender too).
+        enableAgents: fromNathanDm,
         wrap: (fn) => withTyping(deps.api, chatId, fn),
       },
     );

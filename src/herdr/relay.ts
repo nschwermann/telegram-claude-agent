@@ -1,0 +1,142 @@
+// The herdr agent relay — Claude agents running in herdr panes text Nathan through Brokk's
+// Telegram DM, and Nathan's answers (or "taps" he asks Brokk to relay) get typed back into
+// those panes as a new prompt.
+//
+// Trust: this is a remote-control channel into agents that run with real permissions on this
+// Mac. Inbound text is only ever accepted from Nathan's own DM (chat id == his user id, and the
+// sender id must match). Outbound only ever goes to that DM.
+import type { AgentDeliveryRow, AgentMessageRow, AgentRelayRepo } from '../db/repos/agentRelay.js';
+import type { Herdr, HerdrAgent, HerdrWorkspace } from './client.js';
+import { HerdrError } from './client.js';
+
+/** Everything typed into a pane is ONE line. herdr submits multi-line text as a bracketed
+ *  paste, and Claude Code then wraps it as <pasted_content>, which its harness treats as
+ *  material rather than the user speaking (verified 2026-11-25). A single line arrives as an
+ *  ordinary typed user message. Nathan's own line breaks are kept visible as " ↵ ". */
+export function oneLine(text: string): string {
+  return text
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .join(' ↵ ');
+}
+
+/** Banner on everything typed into a pane, so the agent knows the provenance and that
+ *  Nathan is remote (not watching the terminal). */
+export function formatReplyForPane(question: AgentMessageRow, answer: string): string {
+  const kindLine =
+    question.kind === 'ask'
+      ? `[Telegram — Nathan answered your question via Brokk]`
+      : `[Telegram — Nathan replied to your update via Brokk]`;
+  const asked = oneLine(question.text);
+  const quoted = asked.length > 200 ? `${asked.slice(0, 200)}…` : asked;
+  return oneLine(
+    `${kindLine} You sent: "${quoted}" — Nathan: ${oneLine(answer)} ` +
+      `(He's away from the terminal; to ask him something else, use \`brokk ask\`.)`,
+  );
+}
+
+export function formatTapForPane(text: string): string {
+  return oneLine(
+    `[Telegram — message from Nathan, relayed by Brokk] ${oneLine(text)} ` +
+      `(He's away from the terminal; to reply or ask him something, use \`brokk ask\` / \`brokk notify\`.)`,
+  );
+}
+
+/** Human label for a pane: "<workspace> › <tab/agent title>". */
+export function agentLabel(agent: Pick<HerdrAgent, 'workspaceId' | 'title' | 'name' | 'cwd'>, workspaces: HerdrWorkspace[]): string {
+  const ws = workspaces.find((w) => w.workspaceId === agent.workspaceId)?.label;
+  const cwdBase = agent.cwd ? agent.cwd.split('/').filter(Boolean).at(-1) : undefined;
+  const title = agent.name ?? (agent.title && agent.title !== 'Claude Code' ? agent.title : cwdBase ?? agent.title);
+  return [ws, title].filter(Boolean).join(' › ') || 'agent';
+}
+
+/** The text Nathan sees in Telegram. Plain text (no parse mode) so nothing needs escaping. */
+export function formatForTelegram(kind: 'ask' | 'notify', label: string, paneId: string | null, text: string): string {
+  const head = kind === 'ask' ? `❓ ${label}` : `📣 ${label}`;
+  const foot =
+    kind === 'ask'
+      ? '↩️ Swipe-reply to answer.'
+      : '↩️ Swipe-reply to send it a follow-up.';
+  return `${head}${paneId ? `  [${paneId}]` : ''}\n\n${text}\n\n${foot}`;
+}
+
+export type DeliveryOutcome =
+  | { status: 'delivered' }
+  | { status: 'blocked' } // pane at a permission/approval prompt — retried later
+  | { status: 'retry'; error: string } // transient — retried later
+  | { status: 'failed'; error: string } // permanent — pane gone / different session
+  | { status: 'skipped' }; // another process holds the claim
+
+/** Deliveries older than this are given up on (Nathan is told). */
+export const DELIVERY_TTL_S = 24 * 60 * 60;
+
+/** Try once to type a queued delivery into its pane. Safe to call from several processes:
+ *  the row is claimed atomically first, so only one of them types it. */
+export async function attemptDelivery(
+  relay: AgentRelayRepo,
+  hd: Herdr,
+  row: AgentDeliveryRow,
+  nowS = Math.floor(Date.now() / 1000),
+): Promise<DeliveryOutcome> {
+  if (!relay.claim(row.id)) return { status: 'skipped' };
+
+  const fail = (error: string): DeliveryOutcome => {
+    relay.markFailed(row.id, error);
+    return { status: 'failed', error };
+  };
+  const giveBack = (error: string, outcome: DeliveryOutcome): DeliveryOutcome => {
+    if (nowS - row.created_at > DELIVERY_TTL_S) return fail(`gave up after 24h: ${error}`);
+    relay.release(row.id, error);
+    return outcome;
+  };
+
+  let agent: HerdrAgent | null;
+  try {
+    agent = await hd.getAgent(row.pane_id);
+  } catch (err) {
+    return giveBack(errText(err), { status: 'retry', error: errText(err) });
+  }
+  if (!agent) return fail(`pane ${row.pane_id} is gone (closed, or herdr restarted)`);
+  // The pane was reused by a different Claude session (/clear, or a fresh `claude`): the
+  // context that asked the question is gone, so typing the answer there would land on a
+  // stranger. Nathan can still tap the new session deliberately.
+  if (row.agent_session && agent.session && agent.session !== row.agent_session) {
+    return fail(`pane ${row.pane_id} is now a different Claude session`);
+  }
+  if (agent.status === 'blocked') return giveBack('agent is at a prompt', { status: 'blocked' });
+
+  try {
+    await hd.promptAgent(row.pane_id, row.text);
+  } catch (err) {
+    if (err instanceof HerdrError && err.code === 'agent_blocked') {
+      return giveBack('agent is at a prompt', { status: 'blocked' });
+    }
+    if (err instanceof HerdrError && err.code === 'agent_not_found') {
+      return fail(`pane ${row.pane_id} is gone`);
+    }
+    return giveBack(errText(err), { status: 'retry', error: errText(err) });
+  }
+  relay.markDelivered(row.id);
+  return { status: 'delivered' };
+}
+
+function errText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** Resolve a free-text agent reference ("invoices", "acme", "w1:pBA") to candidate panes.
+ *  Exact pane id wins; otherwise case-insensitive substring over label, title, name, cwd. */
+export function matchAgents(query: string, agents: HerdrAgent[], workspaces: HerdrWorkspace[]): HerdrAgent[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const exact = agents.filter((a) => a.paneId.toLowerCase() === q);
+  if (exact.length > 0) return exact;
+  return agents.filter((a) => {
+    const hay = [agentLabel(a, workspaces), a.title, a.name ?? '', a.cwd ?? '']
+      .join(' \u0000 ')
+      .toLowerCase();
+    return hay.includes(q);
+  });
+}

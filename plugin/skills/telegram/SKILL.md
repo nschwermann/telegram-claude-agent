@@ -1,7 +1,7 @@
 ---
 name: telegram
 description: Read recent Futures Foundry channel messages and send messages/animations to that channel, for the Foreman Brokk bot engine. Use when you need to fetch new Telegram messages from the cache, reply in the channel, download a shared file, or post a GIF. Internal bot tooling — only loaded for Foundry Bot engine runs.
-allowed-tools: Bash(node ~/Projects/foundry-bot/dist/skill/cli.js:*)
+allowed-tools: Bash(~/Projects/foundry-bot/bin/foundry-tg:*)
 ---
 
 # telegram (Foreman Brokk)
@@ -14,7 +14,7 @@ one-shot send/download calls.
 The CLI lives at an absolute path (this is single-machine local tooling):
 
 ```
-node ~/Projects/foundry-bot/dist/skill/cli.js <command> [--flags]
+~/Projects/foundry-bot/bin/foundry-tg <command> [--flags]
 ```
 
 The same path is also available in the `$FOUNDRY_TG` environment variable.
@@ -24,7 +24,7 @@ The same path is also available in the `$FOUNDRY_TG` environment variable.
 ### get-new-messages
 Read new messages from the cache. NEVER fetches from Telegram directly.
 ```
-node ~/Projects/foundry-bot/dist/skill/cli.js get-new-messages --since 0 --limit 100
+~/Projects/foundry-bot/bin/foundry-tg get-new-messages --since 0 --limit 100
 ```
 - `--since <update_id>` (default 0): return messages with update_id greater than this.
 - `--limit <n>` (default 100, max 100).
@@ -34,7 +34,7 @@ node ~/Projects/foundry-bot/dist/skill/cli.js get-new-messages --since 0 --limit
 ### read-file
 Download a file shared in Telegram and extract its text (PDF, DOCX/DOC/RTF/ODT/HTML, and text files).
 ```
-node ~/Projects/foundry-bot/dist/skill/cli.js read-file --file-id <file_id> --name "Brief.docx" --mime "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+~/Projects/foundry-bot/bin/foundry-tg read-file --file-id <file_id> --name "Brief.docx" --mime "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 ```
 - `--file-id <id>` (required). Pass `--name` and `--mime` from the message's attachment metadata so the right extractor is used.
 - Output on success: `{ "ok": true, "name": "...", "mime": "...", "bytes": N, "text": "<extracted text>" }`.
@@ -44,8 +44,8 @@ node ~/Projects/foundry-bot/dist/skill/cli.js read-file --file-id <file_id> --na
 Send a message. By default it goes to the CURRENT chat (where the request came from). To send
 to a different allowlisted chat, pass `--to`.
 ```
-node ~/Projects/foundry-bot/dist/skill/cli.js send-message --text "⚒️ Aye, I've logged it." --reply-to 1234
-node ~/Projects/foundry-bot/dist/skill/cli.js send-message --to group --text "Good luck at the lunch, Alex!"
+~/Projects/foundry-bot/bin/foundry-tg send-message --text "⚒️ Aye, I've logged it." --reply-to 1234
+~/Projects/foundry-bot/bin/foundry-tg send-message --to group --text "Good luck at the lunch, Alex!"
 ```
 - `--text <string>` (required).
 - `--to group|dm|<chatId>` (optional): destination. Default = current chat. Use `--to group` to post in the Futures Foundry group (e.g. when Nathan asks you from his DM to say something there).
@@ -56,7 +56,7 @@ node ~/Projects/foundry-bot/dist/skill/cli.js send-message --to group --text "Go
 ### download-file
 Download a file shared in the channel (Telegram cloud limit is 20 MB).
 ```
-node ~/Projects/foundry-bot/dist/skill/cli.js download-file --file-id <file_id>
+~/Projects/foundry-bot/bin/foundry-tg download-file --file-id <file_id>
 ```
 - `--file-id <id>` (required).
 - `--dest <dir>` (optional).
@@ -66,7 +66,7 @@ node ~/Projects/foundry-bot/dist/skill/cli.js download-file --file-id <file_id>
 ### send-animation
 Send a GIF/animation (by https URL or Telegram file_id) to the channel.
 ```
-node ~/Projects/foundry-bot/dist/skill/cli.js send-animation --animation "https://media.giphy.com/....gif" --caption "..."
+~/Projects/foundry-bot/bin/foundry-tg send-animation --animation "https://media.giphy.com/....gif" --caption "..."
 ```
 - `--animation <url|file_id>` (required), `--caption <string>` (optional), `--reply-to <message_id>` (optional).
 - Output: `{ "ok": true, "message_id": N }`.

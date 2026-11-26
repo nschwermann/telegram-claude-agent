@@ -41,6 +41,7 @@ export interface SessionRunOpts {
   prompt: string;
   model?: string;
   enableGoogle?: boolean;
+  enableAgents?: boolean;
   /** Wrap the engine call (e.g. to show a "typing…" indicator for the duration). */
   wrap?: <T>(fn: () => Promise<T>) => Promise<T>;
 }
@@ -68,6 +69,7 @@ export async function runInChatSession(
         model: opts.model ?? cfg.claudeModelHeavy,
         targetChatId: opts.chatId,
         enableGoogle: opts.enableGoogle,
+        enableAgents: opts.enableAgents,
         resumeSessionId: resume,
       });
     return opts.wrap ? opts.wrap(call) : call();

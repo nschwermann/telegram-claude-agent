@@ -117,4 +117,58 @@ INSERT INTO notes_written_new (id, path, kind, source_message_id, ts)
 DROP TABLE notes_written;
 ALTER TABLE notes_written_new RENAME TO notes_written;`,
   },
+  {
+    version: 5,
+    name: 'agent-relay',
+    // herdr agent relay. agent_messages = what a Claude agent in a herdr pane texted Nathan
+    // (a question, or an FYI), keyed by the Telegram message that carried it so a swipe-reply
+    // routes back. agent_deliveries = text queued to be typed INTO a pane (Nathan's reply, or a
+    // "tap" Brokk relays on his say-so) — a queue, because a pane at a permission prompt can't
+    // take input yet. Deliberately NOT the posts table: session.ts counts posts rows to tell
+    // whether an engine turn spoke, so an agent texting mid-turn would fake a send.
+    up: `CREATE TABLE agent_messages (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind            TEXT NOT NULL CHECK (kind IN ('ask','notify')),
+  pane_id         TEXT,
+  agent_session   TEXT,
+  label           TEXT NOT NULL,
+  cwd             TEXT,
+  text            TEXT NOT NULL,
+  chat_id         INTEGER,
+  tg_message_id   INTEGER,
+  status          TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','answered','muted')),
+  created_at      INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE UNIQUE INDEX agent_messages_tg ON agent_messages (chat_id, tg_message_id);
+CREATE INDEX agent_messages_status ON agent_messages (status, created_at);
+
+CREATE TABLE agent_deliveries (
+  id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+  source             TEXT NOT NULL CHECK (source IN ('reply','tap')),
+  agent_message_id   INTEGER REFERENCES agent_messages(id),
+  pane_id            TEXT NOT NULL,
+  agent_session      TEXT,
+  label              TEXT NOT NULL,
+  text               TEXT NOT NULL,
+  chat_id            INTEGER,
+  tg_message_id      INTEGER,
+  status             TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','sending','delivered','failed')),
+  attempts           INTEGER NOT NULL DEFAULT 0,
+  claimed_at         INTEGER,
+  last_error         TEXT,
+  blocked_notified   INTEGER NOT NULL DEFAULT 0,
+  created_at         INTEGER NOT NULL DEFAULT (unixepoch()),
+  delivered_at       INTEGER
+);
+CREATE INDEX agent_deliveries_status ON agent_deliveries (status, created_at);`,
+  },
+  {
+    version: 6,
+    name: 'agent-relay-conversation',
+    // A text an agent sends while Nathan is chatting with it (he replied to / tapped that pane
+    // within the hour) is conversation, not an unprompted interruption: it's exempt from the
+    // global cap. The per-pane cap resets to 0 on each reply (computed, no column needed).
+    up: `ALTER TABLE agent_messages ADD COLUMN in_conversation INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX agent_deliveries_pane ON agent_deliveries (pane_id, created_at);`,
+  },
 ];

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Brokk engine skill CLI (dist/skill/cli.js) on the pinned Node — see bin/pinned-node.sh.
+set -e
+. "$(dirname "$0")/pinned-node.sh"
+exec "$node_bin" "$repo/dist/skill/cli.js" "$@"

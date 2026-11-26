@@ -17,6 +17,9 @@ export interface RunClaudeOptions {
   targetChatId?: number;
   /** Allow the google skill (Calendar/Gmail/Drive read) this run. DM-only for now. */
   enableGoogle?: boolean;
+  /** Allow the agents skill (list/peek/tap Nathan's herdr agents). ONLY for turns from
+   *  Nathan's own DM — it can type into panes that run with real permissions. */
+  enableAgents?: boolean;
   /** Resume an existing claude -p session (native conversation memory + compaction). When
    *  set, don't also pass systemPrompt — the persona is already in the session. */
   resumeSessionId?: string;
@@ -42,10 +45,12 @@ interface ClaudeJsonResult {
   total_cost_usd?: number;
 }
 
-/** Absolute path to the compiled skill CLI — used both for the FOUNDRY_TG env hint and the
- *  --allowedTools Bash matcher. Derived from cwd (= repo root for the listener). */
+// The skill CLIs are invoked through bin/ launchers that pin the Node better-sqlite3 was built
+// for, never `node` on PATH: claude -p's Bash tool runs a login shell, and ~/.zprofile puts
+// Hermes's Node 22 first, which can't load the Node-24 native module (and trips macOS file
+// access prompts). Paths derive from cwd (= repo root for the listener).
 function skillCliPath(): string {
-  return resolve(process.cwd(), 'dist/skill/cli.js');
+  return resolve(process.cwd(), 'bin/foundry-tg');
 }
 
 function pluginDir(): string {
@@ -53,16 +58,23 @@ function pluginDir(): string {
 }
 
 function googleCliPath(): string {
-  return resolve(process.cwd(), 'dist/skill/google.js');
+  return resolve(process.cwd(), 'bin/foundry-google');
+}
+
+function agentsCliPath(): string {
+  return resolve(process.cwd(), 'bin/foundry-agents');
 }
 
 export function buildArgs(cfg: AppConfig, opts: RunClaudeOptions): string[] {
   // Tight allowlist: the telegram skill + its CLI (always). In -p mode anything not allowed
   // is denied. The google skill (Calendar/Gmail/Drive) is added ONLY for runs that opt in
   // (currently DM-only) — group answering stays gated pending a guardrail review.
-  const allowedTools = ['Skill(foundry-telegram:telegram)', `Bash(node ${skillCliPath()}:*)`];
+  const allowedTools = ['Skill(foundry-telegram:telegram)', `Bash(${skillCliPath()}:*)`];
   if (opts.enableGoogle) {
-    allowedTools.push('Skill(foundry-telegram:google)', `Bash(node ${googleCliPath()}:*)`);
+    allowedTools.push('Skill(foundry-telegram:google)', `Bash(${googleCliPath()}:*)`);
+  }
+  if (opts.enableAgents) {
+    allowedTools.push('Skill(foundry-telegram:agents)', `Bash(${agentsCliPath()}:*)`);
   }
 
   const args = [
@@ -115,6 +127,9 @@ function buildEnv(cfg: AppConfig, targetChatId?: number): NodeJS.ProcessEnv {
   env.MUTE_SENDS = String(cfg.muteSends);
   env.FOUNDRY_TG = skillCliPath();
   env.FOUNDRY_GOOGLE = googleCliPath();
+  env.FOUNDRY_AGENTS = agentsCliPath();
+  // The launchers run this exact Node (the one the listener itself is running on).
+  env.FOUNDRY_NODE = process.execPath;
   env.LOG_LEVEL = cfg.logLevel;
   // GOOGLE_* (client id/secret/refresh token) are already inherited via process.env from
   // the listener's .env, so the google skill child can auth; it's only *usable* when the

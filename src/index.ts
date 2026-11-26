@@ -8,6 +8,8 @@ import { openDb } from './db/index.js';
 import { makeRepos } from './db/repos/index.js';
 import type { BurstAttachment, BurstMessage } from './engine/prompts.js';
 import { RateLimiter } from './engine/rateLimit.js';
+import { herdr } from './herdr/client.js';
+import { makeAgentReplyRouter, startDeliveryWorker } from './listener/agentReplies.js';
 import { Debouncer } from './listener/debounce.js';
 import { runLoop } from './listener/loop.js';
 import { createShutdownController } from './listener/shutdown.js';
@@ -61,6 +63,15 @@ async function main(): Promise<void> {
   const rateLimiter = new RateLimiter(cfg.claudeCallsPerHour);
   const reactive = makeReactiveTrigger({ cfg, repos, rateLimiter, api, botId, botUsername });
 
+  // herdr agent relay: Nathan's swipe-replies to agent texts go to the agent's pane, not to
+  // Brokk; queued deliveries (agent at a permission prompt) are retried in the background.
+  const relayDeps = { repos, api, herdr, dmChatId: cfg.telegramDmChatId };
+  const routeAgentReplies = makeAgentReplyRouter(relayDeps);
+  if (cfg.telegramDmChatId !== undefined) {
+    startDeliveryWorker(relayDeps, controller.signal);
+    log.info('herdr agent relay enabled (DM replies -> agent panes)');
+  }
+
   // Passive capture (debounce -> classify -> write to vault) is opt-in via CAPTURE_ENABLED
   // and always shadow (never posts). Off by default so the merge doesn't touch the vault.
   let debouncer: Debouncer<BurstMessage> | undefined;
@@ -78,7 +89,17 @@ async function main(): Promise<void> {
     );
   }
 
-  const onUpdates = async (updates: Update[]): Promise<void> => {
+  const onUpdates = async (all: Update[]): Promise<void> => {
+    let updates: Update[];
+    try {
+      updates = await routeAgentReplies(all);
+    } catch (err) {
+      // Fail closed for the agent's reply (it isn't re-routed to Brokk as if meant for him) —
+      // but never let the relay stall the rest of the batch.
+      log.error({ err: err instanceof Error ? err.message : String(err) }, 'agent reply routing failed');
+      updates = all.filter((u) => !(u.message?.reply_to_message && u.message.chat.id === cfg.telegramDmChatId));
+    }
+    if (updates.length === 0) return;
     await reactive(updates);
     if (debouncer) {
       for (const u of updates) {

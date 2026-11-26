@@ -1,0 +1,65 @@
+# herdr agent relay — agents text Nathan, Nathan texts agents
+
+Claude Code agents run in **herdr** panes across Nathan's projects. The relay lets them reach him
+on his phone via Brokk's Telegram DM, and lets him answer or redirect them without going back to
+the terminal.
+
+```
+agent (pane w1:pBA) ── brokk ask "…" ──► Telegram DM  ❓ Acme Game › acme-game [w1:pBA]
+                                                     │ Nathan swipe-replies
+listener (route) ◄───────────────────────────────────┘
+   └─ agent_deliveries ──► herdr agent prompt w1:pBA "[Telegram — Nathan answered …]"  ──► agent wakes
+Nathan: "what's the invoices agent doing?" ──► Brokk engine (DM turn) ──► foundry-agents peek/tap/list/waiting
+```
+
+## Pieces
+
+| Piece | Where | Who runs it |
+|---|---|---|
+| `brokk ask` / `brokk notify` | `src/agent/cli.ts`, wrapper `bin/brokk` → `~/.local/bin/brokk` | any agent in herdr |
+| Agent-facing skill | `skills/brokk-text/SKILL.md` → `~/.claude/skills/brokk-text` | loaded by every Claude session |
+| Reply routing + retry worker | `src/listener/agentReplies.ts` (wired in `src/index.ts`) | the listener |
+| Delivery core | `src/herdr/relay.ts`, `src/herdr/client.ts` (shells out to `herdr`) | listener + both CLIs |
+| Brokk's controls | `src/skill/agents.ts` + `plugin/skills/agents/SKILL.md` | engine, **DM turns from Nathan only** |
+| State | `agent_messages`, `agent_deliveries` (migration v5) | shared SQLite (WAL) |
+
+## Rules (load-bearing)
+
+- **Inbound is Nathan-only.** A message is relayed into a pane only if it's in his private DM, and
+  both the chat id and `from.id` equal `TELEGRAM_DM_CHAT_ID`. The agents skill is only on the
+  allowlist for those turns (`enableAgents` in `trigger.ts`). `agents.js` also refuses unless the
+  run's target chat is the DM.
+- **Routing is by swipe-reply.** A reply to a ❓/📣 message goes to that agent and never reaches
+  Brokk's engine. Everything else goes to Brokk as before, and he uses `tap` when Nathan names an
+  agent. Tap text must be Nathan's own words; the persona and skill both say so.
+- **No double-typing.** `claim()` moves a delivery to `sending` atomically. A claim older than
+  2 min counts as abandoned.
+- **Blocked panes queue.** An agent at a permission prompt can't take input. The delivery stays
+  `pending`, the worker retries every 15 s, and Nathan is told once and then gets ✅ when it lands.
+  Deliveries are abandoned after 24 h.
+- **No strangers.** If the pane now hosts a different Claude session (after `/clear` or a new
+  `claude`), the delivery fails and Nathan is told. It is never typed into the new session.
+- **Pane text is one line.** herdr submits multi-line text as a bracketed paste. Claude Code
+  then wraps it in `<pasted_content>`, which it treats as material, not the user speaking.
+  `oneLine()` joins line breaks with ` ↵ ` (verified live 2026-11-25).
+- **Not the `posts` table.** `session.ts` counts `posts` rows to tell whether an engine turn
+  spoke. An agent texting mid-turn would make the count look like a send.
+- **Node ABI.** Every CLI (`bin/brokk`, `bin/foundry-tg`, `bin/foundry-google`,
+  `bin/foundry-agents`) runs through `bin/pinned-node.sh`, never `node` on PATH. claude -p's
+  Bash tool uses a login shell, and `~/.zprofile` puts Hermes's Node 22 first. better-sqlite3
+  is built for Node 24, so on 22 every engine send failed with `NODE_MODULE_VERSION`, and that
+  binary also triggered macOS file-access prompts (found 2026-11-25).
+
+## Config (`.env`)
+
+`AGENT_TEXTS_PER_HOUR` (12), `AGENT_TEXTS_PER_PANE_PER_HOUR` (4), `AGENT_TEXTS_MUTE` (false).
+The caps cover **unprompted** texts only. Each reply or tap from Nathan resets that pane's
+count to 0 (`countForPaneCap`). A text from a pane he messaged within the hour is
+`in_conversation` and exempt from the global cap (migration v6). A failed delivery resets nothing.
+`MUTE_SENDS=true` also mutes agent texts. `AGENT_TEXTS_MUTE=1` in a process's env mutes just that
+caller.
+
+## Deploy
+
+`tsc` → restart the LaunchAgent (`launchctl kickstart -k gui/$(id -u)/com.futuresfoundry.foundrybot`).
+The skill and wrapper are symlinks, so they need no redeploy.

@@ -1,7 +1,7 @@
 ---
 name: google
 description: Read Nathan's Google Calendar, Gmail, and Drive (read-only) to answer FF-team questions and ingest shared docs. Use to check calendar invites/availability, find emails, or read a Drive doc/link. Internal bot tooling for Foundry Bot engine runs.
-allowed-tools: Bash(node ~/Projects/foundry-bot/dist/skill/google.js:*)
+allowed-tools: Bash(~/Projects/foundry-bot/bin/foundry-google:*)
 ---
 
 # google (Calendar / Gmail / Drive — read-only)
@@ -12,7 +12,7 @@ when replying in the GROUP you may only surface the specific Futures Foundry fac
 never leak Nathan's other calendar events, personal email, or unrelated docs. In Nathan's DM
 you may surface anything.
 
-CLI: `node ~/Projects/foundry-bot/dist/skill/google.js <command>`
+CLI: `~/Projects/foundry-bot/bin/foundry-google <command>`
 (also in `$FOUNDRY_GOOGLE`).
 
 ## Commands

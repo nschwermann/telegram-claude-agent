@@ -1,0 +1,13 @@
+#!/bin/sh
+# brokk — text Nathan from a Claude agent in a herdr pane, via Foreman Brokk's Telegram DM.
+#   brokk ask "<question>"     reply arrives in this pane as a new prompt
+#   brokk notify "<update>"    one-way FYI
+# Symlinked onto PATH (~/.local/bin/brokk); runs on the pinned Node (see bin/pinned-node.sh).
+set -e
+self="$0"
+while [ -L "$self" ]; do
+  link="$(readlink "$self")"
+  case "$link" in /*) self="$link" ;; *) self="$(dirname "$self")/$link" ;; esac
+done
+. "$(dirname "$self")/pinned-node.sh"
+exec "$node_bin" "$repo/dist/agent/cli.js" "$@"
