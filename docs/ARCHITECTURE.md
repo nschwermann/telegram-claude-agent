@@ -10,7 +10,7 @@ is delegated to the **Claude Code CLI** (`claude -p`), which (being a full agent
 docs, writes vault notes, and drafts replies. The listener is deliberately dumb — its only jobs are to
 notice when the engine should run and to relay text in and out.
 
-- **Listener/bridge:** TypeScript / Node.js (Nathan's strongest). Telegram via **grammY**. Persistent
+- **Listener/bridge:** TypeScript / Node.js (the owner's strongest). Telegram via **grammY**. Persistent
   `getUpdates` long-poll loop; in-process debounce timer for the proactive pass.
 - **Telegram tools for the engine:** planned as a local MCP server; shipped instead as a Claude Code
   **skill** (`foundry-tg` CLI + `SKILL.md`, ADR-004) with `get-new-messages`, `read-file`,
@@ -28,24 +28,25 @@ notice when the engine should run and to relay text in and out.
 
 ## Hosting / infrastructure
 
-- **Local-only** on Nathan's machine. **No cloud / Railway / VPS / metered API-key billing** — by
+- **Local-only** on the owner's machine. **No cloud / Railway / VPS / metered API-key billing** — by
   decision (cost is the hard constraint). Accepted trade-off: **machine off ⇒ bot offline** (fine for v1).
 - **Keep-alive:** a macOS **`launchd`** agent (or `pm2`) restarts the listener on crash / at login. No
   cron — the proactive pass is an internal timer in the same process.
 - **Config & secrets:** `.env` (gitignored) — `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`,
   `CLAUDE_AUTH_MODE`, `ANTHROPIC_API_KEY` (only if `apikey`), `GIPHY_API_KEY` / `TENOR_API_KEY`,
   `PERSONALITY_LEVEL`, debounce params (idle ms, max-wait, msg cap), thresholds, caps, shadow + mute
-  flags. Commit `.env.example` with placeholders only.
+  flags, plus the deployment profile (owner, team, persona, vault layout; ADR-005). Commit
+  `.env.example` with placeholders only. The README has the full key table.
 
 ## Data boundary (architectural invariant)
 
 Capture and sharing are **separate paths with different privileges**:
 - **Capture** (writing *into* the vault) may read broadly across the vault.
 - **Sharing** (posting *out* to the channel) is gated: an allowed-source resolver passes the engine
-  **only** in-scope notes (native under `Futures Foundry/` / `studio: Futures Foundry`, or adjacent
-  `ff_share: true`) and redacts confidential callouts. Every post logs its source notes.
+  **only** in-scope notes (native under `<VAULT_TEAM_DIR>/` / `<VAULT_TEAM_KEY>: <VAULT_TEAM_VALUE>`, or adjacent
+  `<VAULT_SHARE_FLAG>: true`) and redacts confidential callouts. Every post logs its source notes.
 
-This split must be enforced in code before any live posting — see `CLAUDE.md` guardrails, brain PRD §5A,
+This split must be enforced in code before any live posting — see `CLAUDE.md` guardrails, source PRD §5A,
 and the Source Scope & Labeling Guidelines.
 
 ## System diagram
@@ -63,9 +64,9 @@ Record each significant choice as it's made. Format:
 - **Status:** accepted
 - **Context:** Metered API billing is the hard cost constraint and is ruled out. The bot needs a
   full-agent engine that can read docs and write the vault.
-- **Decision:** Drive `claude -p` (headless Claude Code CLI) under Nathan's subscription. Build auth
+- **Decision:** Drive `claude -p` (headless Claude Code CLI) under the owner's subscription. Build auth
   swappable behind `CLAUDE_AUTH_MODE` so a ToS change is a config flip, not a rewrite.
-- **Consequences:** Draws from Nathan's shared Claude Code budget → cap calls/hour, Haiku-first triage.
+- **Consequences:** Draws from the owner's shared Claude Code budget → cap calls/hour, Haiku-first triage.
   ToS volatility (June-15 headless billing split currently **paused**) — revisit before long-term
   reliance; `apikey` mode is the fallback (cost reappears). Keep framed as internal studio tooling.
 
@@ -91,7 +92,7 @@ Record each significant choice as it's made. Format:
 
 ### ADR-004: Telegram capability = a Claude Code skill, not an MCP server
 - **Date:** 2026-06-30
-- **Status:** accepted (supersedes the "Telegram-as-MCP-server" design in brain PRD §7 / `docs/PRD.md` F2)
+- **Status:** accepted (supersedes the "Telegram-as-MCP-server" design in source PRD §7 / `docs/PRD.md` F2)
 - **Context:** The PRD called for wrapping `get_new_messages` / `download_file` / `send_message` /
   `send_animation` as a local MCP stdio server. But the *only* consumer of those operations is the
   `claude -p` engine — the listener talks to Telegram directly through the shared grammY client, not
@@ -112,5 +113,22 @@ Record each significant choice as it's made. Format:
   (`src/scripts/renderPlugin.ts`), which is what `--plugin-dir` loads. Moving the repo needs a
   rebuild, not an edit.
 
-_(Add new ADRs below as the build progresses. Summarize material ones back to the brain per the
-write-back rule in `CLAUDE.md`.)_
+### ADR-005: Deployment identity is configuration, not code
+- **Date:** 2026-11-25
+- **Status:** accepted
+- **Context:** The first deployment hard-coded its owner's name, team, persona categories,
+  vault folders and sharing frontmatter into prompts, writers, the F10 resolver, the skill
+  manifests and the LaunchAgent label. Nobody else could run it without a fork-and-edit pass,
+  and every new prompt risked baking in another name.
+- **Decision:** One `Profile` (`src/profile.ts`) read from `.env` with generic defaults:
+  `OWNER_NAME`, `TEAM_NAME`, `BOT_NAME`, `BOT_PERSONA`, `PRIVATE_CATEGORIES`, and the vault
+  layout (`VAULT_TEAM_DIR`, `VAULT_TEAM_KEY`/`VAULT_TEAM_VALUE`, `VAULT_SHARE_FLAG`,
+  `VAULT_INBOX_DIR`, `VAULT_LOG_DIR`, `VAULT_TASKS_DIR`, `VAULT_FOLLOWUPS_NOTE`). Functions that
+  build text or paths take an optional profile (tests pin one); `SKILL.md` files use
+  placeholders rendered at build time. The bot's @-handle is not configured: it comes from
+  Telegram's `getMe` at startup.
+- **Consequences:** A deployment is a `.env`. The F10 predicate is parameterised
+  (`ShareScope`), so its tests cover the default scheme and a custom one. Changing a profile
+  value needs `pnpm build` (for the skills) and a listener restart.
+
+_(Add new ADRs below as the build progresses.)_

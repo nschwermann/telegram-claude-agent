@@ -1,6 +1,6 @@
 # Foundry Bot — Asset Manifest
 
-Brand/design assets for the build. Source of truth for branding lives in the brain (vault); these are
+Brand/design assets for the build. Source of truth for branding lives in the owner's vault; these are
 working copies.
 
 ## Assets

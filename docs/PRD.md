@@ -9,7 +9,7 @@
 
 ## Overview
 
-**Foreman Brokk** is a local, always-on Telegram bot for the founders-only Futures Foundry group. A
+**Foreman Brokk** is a local, always-on Telegram bot for the founders-only team group. A
 thin TypeScript listener owns the Telegram connection and timing; the actual reasoning, document
 reading, and vault writing are delegated to the **Claude Code CLI** (`claude -p`) running with working
 dir = the Obsidian vault and a local **Telegram MCP server** attached. Two trigger paths:
@@ -20,7 +20,7 @@ dir = the Obsidian vault and a local **Telegram MCP server** attached. Two trigg
 
 ## Functional requirements
 
-Concrete buildable units. Cross-references are to the brain PRD sections.
+Concrete buildable units. Cross-references are to the source PRD sections.
 
 ### F1 — Telegram listener / bridge (§7)
 - Persistent `getUpdates(offset, long timeout)` long-poll loop, single process, blocking on a long
@@ -37,7 +37,7 @@ Concrete buildable units. Cross-references are to the brain PRD sections.
 - Shell out to `claude -p` with a scoped prompt, working dir = vault, Telegram MCP attached.
 - Auth swappable via `CLAUDE_AUTH_MODE` (`subscription` default | `apikey`).
 - Haiku for triage/classification; escalate to a larger model only when posting or writing a
-  substantive summary. Per-hour call cap to protect Nathan's coding budget.
+  substantive summary. Per-hour call cap to protect the owner's coding budget.
 
 ### F4 — Debounce-on-lull proactive trigger (§4.6)
 - Idle timer (default ~30–90s) batches a burst into one chunk; max-wait cap (~10 min / N messages)
@@ -50,7 +50,7 @@ Concrete buildable units. Cross-references are to the brain PRD sections.
   `…/Foundry Bot/Docs/`. Append-or-create, stable filenames, never overwrite human edits.
 
 ### F6 — Foreman's Log & review queue (§4.9)
-- Daily `Foreman's Log/YYYY-MM-DD.md` with Activity / "For Nathan" review queue / Digest sections,
+- Daily `Foreman's Log/YYYY-MM-DD.md` with Activity / "For the owner" review queue / Digest sections,
   backed by the `review_items` table; `_Index.md` (or a Base) rolls up unread items across days.
 
 ### F7 — On-demand @-mention (§4.5)
@@ -68,8 +68,8 @@ Concrete buildable units. Cross-references are to the brain PRD sections.
 - Shadow mode (capture only, write proposed posts to vault, don't send) for initial calibration.
 
 ### F10 — Source-boundary enforcement (§5A) — must land before any posting
-- Allowed-source resolver: postable iff path under `Futures Foundry/` **or** `studio: Futures Foundry`
-  **or** `ff_share: true`. When composing a post, pass the engine **only** in-scope notes.
+- Allowed-source resolver: postable iff path under `<VAULT_TEAM_DIR>/` **or** `<VAULT_TEAM_KEY>: <VAULT_TEAM_VALUE>`
+  **or** `<VAULT_SHARE_FLAG>: true`. When composing a post, pass the engine **only** in-scope notes.
 - Confidential-callout redaction: never reproduce content in `> [!warning] Confidential` blocks.
 - Record source note(s) per post in the audit log.
 
@@ -99,7 +99,7 @@ dedup processed updates and posts so a retry never double-processes or double-po
 ## Interfaces / APIs
 
 - **Telegram Bot API** (long-poll `getUpdates`, `getFile`, `sendMessage`, `sendAnimation`) — constraints
-  in brain PRD §6 (privacy mode, 100 updates/call, webhook XOR getUpdates, 20 MB file limit, ~20
+  in source PRD §6 (privacy mode, 100 updates/call, webhook XOR getUpdates, 20 MB file limit, ~20
   msgs/min group send cap).
 - **Telegram MCP server** tool contracts: `get_new_messages`, `download_file`, `send_message`,
   `send_animation` — _exact schemas TBD by building agent._
@@ -111,7 +111,7 @@ dedup processed updates and posts so a retry never double-processes or double-po
 
 - **Data governance (hard):** the source-boundary rule (F10) is the top NFR — zero out-of-scope leaks to
   the channel; every post auditable to its source notes. See `CLAUDE.md` guardrails + the Source Scope
-  & Labeling Guidelines in the brain.
+  & Labeling Guidelines in the owner's vault.
 - **Cost:** stay on `claude -p` subscription auth; cap calls/hour; Haiku-first triage. No metered API
   billing unless `CLAUDE_AUTH_MODE=apikey` (ToS contingency).
 - **Reliability:** crash-safe checkpoint/dedup; keep-alive restart; never lose or duplicate messages;

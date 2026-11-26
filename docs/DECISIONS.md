@@ -1,13 +1,13 @@
 # Foundry Bot — Decision Log
 
-> Running log of technical decisions made in this repo (ADR-lite). The brain owns *business*
+> Running log of technical decisions made in this repo (ADR-lite). The owner's vault owns *business*
 > decisions; this owns *technical* ones. When a decision materially affects scope, cost, or timeline,
-> post a terse pointer back to the canonical note per the write-back rule in `CLAUDE.md`.
+> note it in the owner's vault too.
 
 | Date | Decision | Rationale | Links |
 |------|----------|-----------|-------|
-| 2026-06-30 | Repo scaffolded (meta-layer) via `/kickoff` | Standard kickoff; stack/hosting captured in `ARCHITECTURE.md` | `PROJECT_BRIEF.md` |
-| 2026-06-30 | Listener language = TypeScript + grammY | Nathan's strongest; small surface; PRD's primary recommendation | `ARCHITECTURE.md` |
+| 2026-06-30 | Repo scaffolded (meta-layer) via `/kickoff` | Standard kickoff; stack/hosting captured in `ARCHITECTURE.md` | kickoff brief (in git history) |
+| 2026-06-30 | Listener language = TypeScript + grammY | The owner's strongest; small surface; PRD's primary recommendation | `ARCHITECTURE.md` |
 | 2026-06-30 | Engine = `claude -p` on subscription, swappable auth | Cost is the hard constraint; no metered API key | ADR-001 |
 | 2026-06-30 | Local-only hosting, always-on long-poll listener (no webhook) | Real-time @-mention without a public endpoint or cloud | ADR-002 |
 | 2026-06-30 | Debounce-on-lull proactive trigger | Better context + far fewer inference calls vs per-message | ADR-003 |
@@ -18,8 +18,9 @@
 | 2026-06-30 | Reactive replies scoped to `TELEGRAM_CHAT_ID` in the loop | A stranger who adds the bot elsewhere can't spawn `claude -p` on the host | `src/listener/loop.ts` |
 | 2026-06-30 | Capture: engine is a pure JSON classifier; vault writes are deterministic via a tested writer | Keeps never-overwrite guarantees in our code, not the model; no broad file tools for the engine | `src/capture/`, `src/vault/writer.ts` |
 | 2026-06-30 | F10 source-boundary resolver = deny-by-default + confidential-callout redaction | The #1 hard requirement; pure/tested, must gate any posting | `src/vault/sourceBoundary.ts` |
-| 2026-06-30 | Sprint 2 capture built + tested but NOT wired live | Enabling writes real vault notes — awaits Nathan's review of quality + locations | `docs/SPRINTS.md`, branch `sprint-2-capture` |
-| 2026-11-25 | **herdr agent relay**: Claude agents in herdr panes text Nathan via Brokk's DM (`brokk ask/notify`); his swipe-reply is typed back into the pane with `herdr agent prompt`; in his DM Brokk can list / peek / tap agents and show what's waiting | Wake-the-agent beats blocking (answers can take hours; Bash caps at 10 min). Inbound accepted only from Nathan's DM + user id; tap only on his words; queue + retry for panes at a permission prompt; session-id check so an answer never lands on a reused pane. Separate tables, not `posts` — `session.ts` counts posts rows to detect a send | `docs/AGENT-RELAY.md`, `src/herdr/`, `src/listener/agentReplies.ts` |
+| 2026-06-30 | Sprint 2 capture built + tested but NOT wired live | Enabling writes real vault notes — awaits the owner's review of quality + locations | `docs/SPRINTS.md`, branch `sprint-2-capture` |
+| 2026-11-25 | **herdr agent relay**: Claude agents in herdr panes text the owner via Brokk's DM (`brokk ask/notify`); their swipe-reply is typed back into the pane with `herdr agent prompt`; in their DM Brokk can list / peek / tap agents and show what's waiting | Wake-the-agent beats blocking (answers can take hours; Bash caps at 10 min). Inbound accepted only from the owner's DM + user id; tap only on their words; queue + retry for panes at a permission prompt; session-id check so an answer never lands on a reused pane. Separate tables, not `posts` — `session.ts` counts posts rows to detect a send | `docs/AGENT-RELAY.md`, `src/herdr/`, `src/listener/agentReplies.ts` |
+| 2026-11-25 | Deployment identity (owner, team, persona, vault layout, sharing frontmatter, LaunchAgent label) comes from `.env`, not code | Anyone can run it with their own `.env`; prompts can't drift back to one team's names | ADR-005, `src/profile.ts` |
 
 _Append rows as decisions are made. For larger decisions, write a full ADR in `ARCHITECTURE.md` and
 link it here._
