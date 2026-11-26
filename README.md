@@ -1,82 +1,124 @@
-# foundry-bot
+# foundry-bot — Foreman Brokk
 
-Foundry Bot — Futures Foundry · internal tooling.
+An always-on Telegram agent that runs on one Mac, with the **Claude Code CLI (`claude -p`) as
+its reasoning engine**. Brokk sits in a small team's founders channel and in the owner's
+private DM. He turns the channel into a knowledge base, answers questions with real context,
+and acts as a remote control for the owner's coding agents.
 
-**Foreman Brokk**, an always-on Telegram bot for the founders-only Futures Foundry channel: captures
-channel knowledge into the Obsidian vault and auto-posts insights/questions back, using the Claude Code
-CLI (`claude -p`) as its reasoning engine.
+## What Brokk does
 
-Scaffolded by `/kickoff` on 2026-06-30. See `PROJECT_BRIEF.md` for the brief and `docs/` for PRD,
-architecture, sprint plan, and decisions.
+| Capability | How |
+|---|---|
+| **Reactive replies** | @-mentions, replies and greetings in the group, and every DM message, run a `claude -p` turn that answers through the `telegram` skill. Each chat keeps a resumable session (24 h) so he remembers the conversation. |
+| **Passive capture** | Messages are debounced into bursts. A Haiku triage classifies each burst (decision / action / doc / follow-up / nothing), and deterministic, tested code writes the results into an Obsidian vault Inbox. It never overwrites human edits. |
+| **Speaking up unprompted** | The same triage can decide a burst warrants a reply. Capped per day, with a `MUTE` kill switch and a shadow mode for calibration. |
+| **Document ingestion** | Files dropped in the channel (PDF, DOCX, XLSX, PPTX, ZIP, text) and Drive links are downloaded, extracted and summarized into the vault. |
+| **Personal assistant (DM)** | Read-only Google Calendar, Gmail and Drive, to answer "did that invite land?" or "did they email me?". |
+| **Agent relay** | Claude Code agents running in [herdr](https://herdr.dev) panes text the owner (`brokk ask` / `brokk notify`). His swipe-reply is typed back into that agent's pane. From the DM, Brokk can list, peek at and tap agents, and show what's waiting on him. See [`docs/AGENT-RELAY.md`](docs/AGENT-RELAY.md). |
 
-## Stack
+## Architecture
 
-TypeScript / Node.js thin listener (grammY) + a Telegram **skill** (a small `foundry-tg` CLI the
-engine drives via Bash, loaded per-invocation with `--plugin-dir`) + `claude -p` (Claude Code CLI) as
-the engine + better-sqlite3 state + direct local vault filesystem writes. Haiku for triage. Auth
-swappable via `CLAUDE_AUTH_MODE`.
+```
+Telegram ──long-poll──► listener (src/listener) ──► SQLite (WAL): messages, checkpoint, posts,
+   ▲                       │   │                     sessions, agent_messages, agent_deliveries
+   │                       │   └─ agent-reply router ──► herdr agent prompt <pane>
+   │                       ▼
+   │                claude -p  (cwd = vault, --allowedTools = only this run's skill CLIs)
+   │                       │
+   └── bin/foundry-tg ◄────┤  telegram skill: read cache, send, download/read files
+       bin/foundry-google ◄┤  google skill: Calendar / Gmail / Drive (read-only)
+       bin/foundry-agents ◄┘  agents skill: list / peek / tap / waiting  (owner's DM only)
 
-> The Telegram capability is a Claude Code skill, **not** an MCP server (see `docs/ARCHITECTURE.md`
-> ADR-004). The only consumer is the `claude -p` engine, so a skill is simpler and shares code
-> directly with the listener.
-
-## Hosting
-
-Local-only on Nathan's machine — no cloud/Railway/API-key billing. Offline ⇒ bot down (accepted).
-Keep-alive via `launchd` (or `pm2`).
-
-## Development
-
-Requires Node ≥ 22 (see `.nvmrc`) and pnpm. Copy `.env.example` → `.env` and fill it in first.
-
-```bash
-pnpm install            # install deps
-pnpm db:init            # create/migrate data/foundry.sqlite (no .env needed)
-pnpm dev                # run the listener with tsx (long-poll loop)
-pnpm typecheck          # tsc --noEmit
-pnpm lint               # eslint
-pnpm build              # compile to dist/
-pnpm start              # run the compiled listener (node dist/index.js)
-
-# Exercise the engine path (needs a filled .env + a prior `pnpm build`):
-pnpm build && pnpm trigger:ping
+herdr agent ──► bin/brokk ask|notify ──► Telegram DM
 ```
 
-**Smoke test the full path** (after Phase 0 creds are in `.env`): `pnpm dev`, then post `/ping`
-in the Futures Foundry channel. The listener spawns `claude -p` (Haiku), which uses the `telegram`
-skill to read the message cache and reply in-thread.
+Key design choices (full log in [`docs/DECISIONS.md`](docs/DECISIONS.md)):
 
-## Deploy (keep-alive via launchd)
+- **The engine is a skill-driving CLI process, not an SDK loop.** `claude -p` runs on a
+  subscription. Auth is swappable via `CLAUDE_AUTH_MODE`, Haiku handles triage and a larger model
+  writes replies. Tools are deny-by-default: each run's `--allowedTools` lists only the skill
+  CLIs that run may use.
+- **The listener owns the Telegram offset** in SQLite. A batch's ingest and checkpoint advance
+  happen in one transaction, so a crash loses nothing and replays dedupe.
+- **Data boundary.** The engine can read the whole vault, but it may only *share* material
+  scoped to the team (`src/vault/sourceBoundary.ts`). Personal and cross-domain content never
+  reaches the group.
+- **Pinned Node.** better-sqlite3 is a native module, so every CLI runs through
+  `bin/pinned-node.sh`, which uses the same Node as the LaunchAgent, never `node` from `PATH`.
+
+## Layout
+
+```
+src/
+  listener/   long-poll loop, reactive trigger, debounce, agent-reply router + retry worker
+  engine/     claude -p wrapper, prompts/persona, per-chat sessions, rate limit, SKIP guard
+  capture/    triage → vault writes, proactive responses
+  documents/  download + text extraction
+  vault/      never-overwrite writer, data-boundary resolver
+  herdr/      herdr CLI client + relay core (delivery, labels, matching)
+  agent/      `brokk` CLI used by herdr agents
+  skill/      engine-facing CLIs (telegram, google, agents)
+  db/         schema migrations (forward-only) + repos
+plugin/       Claude Code plugin loaded per engine run (--plugin-dir): telegram, google, agents skills
+skills/       user-level skill for agents: brokk-text (symlinked into ~/.claude/skills)
+bin/          launchers pinned to the listener's Node
+ops/          launchd plist template + installer
+docs/         PRD, architecture, decisions, sprints, assistant scope, agent relay
+```
+
+## Setup
+
+Requires Node 24 (`.nvmrc`), pnpm, and the Claude Code CLI logged in. Copy `.env.example`
+to `.env` and fill it in.
 
 ```bash
+pnpm install
+pnpm db:init           # create/migrate data/foundry.sqlite
+pnpm google:auth       # optional: mint the read-only Google refresh token
 pnpm build
-./ops/install-launchd.sh   # writes ~/Library/LaunchAgents/com.futuresfoundry.foundrybot.plist and loads it
-# logs: ~/Library/Logs/foundry-bot/{out,err}.log
-# stop: launchctl unload ~/Library/LaunchAgents/com.futuresfoundry.foundrybot.plist
+pnpm test              # node:test via tsx
 ```
 
-The repo lives at `~/Projects/foundry-bot` on the internal disk — launchd can't reliably start an agent
-from an external volume that may not be mounted at login. Don't move it back to `~/Workspace`.
+Telegram: create the bot in @BotFather and disable privacy mode. Add it to the group, then
+put the group's chat id in `TELEGRAM_CHAT_ID` and the owner's user id in
+`TELEGRAM_DM_CHAT_ID` (`pnpm chat-id` helps you find both).
 
-## Phase 0 setup (Telegram — do before the live smoke test)
+Agent relay (optional, needs herdr):
 
-1. In @BotFather: create the bot, copy `TELEGRAM_BOT_TOKEN`, claim a handle (`@ForemanBrokkBot` / fallback).
-2. Add the bot to the Futures Foundry group; **disable privacy mode** (`/setprivacy`) or make it admin;
-   remove + re-add to apply; capture the group **chat id** (a negative number) into `TELEGRAM_CHAT_ID`.
-3. Confirm `claude -p "hello"` works headless on the subscription.
-4. Set `CLAUDE_CALLS_PER_HOUR` and the Haiku/heavy model split to a budget you're comfortable with.
-5. Optional (helps unattended launchd runs): `claude setup-token` for a long-lived headless token.
+```bash
+ln -s "$PWD/bin/brokk" ~/.local/bin/brokk
+ln -s "$PWD/skills/brokk-text" ~/.claude/skills/brokk-text
+```
 
-## Environment
+## Run / deploy
 
-Copy `.env.example` → `.env` and fill in. **Never commit secrets.** Expected keys (see PRD §7):
-`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `CLAUDE_AUTH_MODE`, `ANTHROPIC_API_KEY` (only if `apikey`),
-`GIPHY_API_KEY` / `TENOR_API_KEY`, `PERSONALITY_LEVEL`, debounce params, thresholds, caps, shadow/mute
-flags.
+```bash
+pnpm dev                                 # foreground, tsx watch
+pnpm build && ./ops/install-launchd.sh   # install the LaunchAgent (keep-alive)
+launchctl kickstart -k gui/$(id -u)/com.futuresfoundry.foundrybot   # restart after a build
+# logs: ~/Library/Logs/foundry-bot/{out,err}.log
+```
 
-## Project context
+The repo lives on the internal disk (`~/Projects`). launchd can't reliably start a job from
+an external volume that may not be mounted at login.
 
-Status, people, and tasks live in Nathan's Obsidian brain — see `CLAUDE.md` for the pointer and the
-brain ↔ repo separation contract. The **data-boundary rule** (the bot may only *share* Futures Foundry
-material to the channel) is load-bearing — read the guardrails section in `CLAUDE.md` before building
-the posting path.
+## Configuration
+
+See [`.env.example`](.env.example). The flags that matter most:
+
+| Key | Effect |
+|---|---|
+| `SHADOW_MODE` | `true` = capture only; proactive replies are logged, not sent |
+| `MUTE` / `MUTE_SENDS` | kill switch for proactive posts / for every send (audited, not transmitted) |
+| `CAPTURE_ENABLED` | passive capture into the vault Inbox |
+| `CLAUDE_CALLS_PER_HOUR`, `POSTS_PER_DAY_CAP` | engine budget and proactive cap |
+| `AGENT_TEXTS_PER_HOUR`, `AGENT_TEXTS_PER_PANE_PER_HOUR`, `AGENT_TEXTS_MUTE` | caps on unprompted agent texts (a reply from the owner resets the pane's count) |
+
+Secrets (`TELEGRAM_BOT_TOKEN`, `GOOGLE_*`, optional `ANTHROPIC_API_KEY`) live only in `.env`
+(gitignored). They reach skill subprocesses through the environment, never argv.
+
+## Docs
+
+[`PRD`](docs/PRD.md) · [`ARCHITECTURE`](docs/ARCHITECTURE.md) · [`DECISIONS`](docs/DECISIONS.md) ·
+[`SPRINTS`](docs/SPRINTS.md) · [`ASSISTANT`](docs/ASSISTANT.md) · [`AGENT-RELAY`](docs/AGENT-RELAY.md) ·
+[`VAULT-HOME`](docs/VAULT-HOME.md) · repo working memory for coding agents: [`CLAUDE.md`](CLAUDE.md)
