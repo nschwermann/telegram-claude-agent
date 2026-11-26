@@ -22,7 +22,12 @@ test('loadProfile: generic defaults when nothing is configured', () => {
 });
 
 test('loadProfile: TEAM_NAME flows into the vault defaults; explicit keys win; blanks are unset', () => {
-  const p = loadProfile({ TEAM_NAME: 'Acme Studio', VAULT_TEAM_KEY: 'studio', VAULT_LOG_DIR: '  ', OWNER_NAME: 'Sam' });
+  const p = loadProfile({
+    TEAM_NAME: 'Acme Studio',
+    VAULT_TEAM_KEY: 'studio',
+    VAULT_LOG_DIR: '  ',
+    OWNER_NAME: 'Sam',
+  });
   assert.equal(p.vault.teamDir, 'Acme Studio');
   assert.equal(p.vault.teamValue, 'Acme Studio');
   assert.equal(p.vault.teamKey, 'studio');

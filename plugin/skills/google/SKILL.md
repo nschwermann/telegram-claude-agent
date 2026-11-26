@@ -1,15 +1,15 @@
 ---
 name: google
-description: Read Nathan's Google Calendar, Gmail, and Drive (read-only) to answer FF-team questions and ingest shared docs. Use to check calendar invites/availability, find emails, or read a Drive doc/link. Internal bot tooling for Foundry Bot engine runs.
+description: Read __OWNER_POSS__ Google Calendar, Gmail, and Drive (read-only) to answer __TEAM__ team questions and ingest shared docs. Use to check calendar invites/availability, find emails, or read a Drive doc/link. Internal bot tooling for foundry-bot engine runs.
 allowed-tools: Bash(__REPO_DIR__/bin/foundry-google:*)
 ---
 
 # google (Calendar / Gmail / Drive — read-only)
 
-Reads Nathan's Google services **as Nathan** via a CLI. Each command prints ONE line of JSON
+Reads __OWNER_POSS__ Google services **as __OWNER__** via a CLI. Each command prints ONE line of JSON
 to stdout. **Read is broad; sharing is gated:** you may read freely to answer a question, but
-when replying in the GROUP you may only surface the specific Futures Foundry fact asked for —
-never leak Nathan's other calendar events, personal email, or unrelated docs. In Nathan's DM
+when replying in the GROUP you may only surface the specific __TEAM__ fact asked for —
+never leak __OWNER_POSS__ other calendar events, personal email, or unrelated docs. In __OWNER_POSS__ DM
 you may surface anything.
 
 CLI: `__REPO_DIR__/bin/foundry-google <command>`
@@ -37,4 +37,4 @@ are downloaded and extracted. Output: `{ok:true,name,mimeType,text}` or
 
 ## Guardrails
 - Answer only what was asked; don't enumerate unrelated events/emails/files, especially in the group.
-- When you read a doc worth Nathan's attention, note it (and in the DM you can tell him directly).
+- When you read a doc worth __OWNER_POSS__ attention, note it (and in the DM you can tell them directly).

@@ -1,12 +1,12 @@
 ---
 name: telegram
-description: Read recent Futures Foundry channel messages and send messages/animations to that channel, for the Foreman Brokk bot engine. Use when you need to fetch new Telegram messages from the cache, reply in the channel, download a shared file, or post a GIF. Internal bot tooling — only loaded for Foundry Bot engine runs.
+description: Read recent __TEAM__ channel messages and send messages/animations to that channel, for the __BOT__ bot engine. Use when you need to fetch new Telegram messages from the cache, reply in the channel, download a shared file, or post a GIF. Internal bot tooling — only loaded for foundry-bot engine runs.
 allowed-tools: Bash(__REPO_DIR__/bin/foundry-tg:*)
 ---
 
-# telegram (Foreman Brokk)
+# telegram (__BOT__)
 
-This skill exposes the Futures Foundry Telegram channel to the engine through a small CLI,
+This skill exposes the __TEAM__ Telegram channel to the engine through a small CLI,
 `foundry-tg`. Each command prints **one line of JSON to stdout** (logs go to stderr). The
 listener owns the live connection; this CLI reads from the shared SQLite cache and makes
 one-shot send/download calls.
@@ -49,7 +49,7 @@ __REPO_DIR__/bin/foundry-tg send-message --text "⚒️ Aye, I've logged it." --
 __REPO_DIR__/bin/foundry-tg send-message --to group --text "Good luck at the lunch, Alex!"
 ```
 - `--text <string>` (required).
-- `--to group|dm|<chatId>` (optional): destination. Default = current chat. Use `--to group` to post in the Futures Foundry group (e.g. when Nathan asks you from his DM to say something there).
+- `--to group|dm|<chatId>` (optional): destination. Default = current chat. Use `--to group` to post in the __TEAM__ group (e.g. when __OWNER__ asks you from their DM to say something there).
 - `--reply-to <message_id>` (optional): reply in-thread.
 - `--html` or `--markdown` (optional): parse mode. Default plain text.
 - Output: `{ "ok": true, "message_id": N, "ts": T, "chat_id": C }`, or `{ "ok": true, "muted": true, "chat_id": C }`. The `chat_id` tells you exactly where it went — only claim you posted somewhere if this confirms it.
@@ -74,6 +74,6 @@ __REPO_DIR__/bin/foundry-tg send-animation --animation "https://media.giphy.com/
 
 ## Guardrails
 
-- You may only send to the configured Futures Foundry channel; the chat id is not a parameter.
-- Keep replies concise and in Foreman Brokk's voice (a grizzled-but-friendly dwarven foundry foreman). A question ends with a single clear ask.
+- You may only send to the configured __TEAM__ channel; the chat id is not a parameter.
+- Keep replies concise and in __BOT__'s voice (the persona in your system prompt). A question ends with a single clear ask.
 - Every send is recorded to the audit log automatically.
