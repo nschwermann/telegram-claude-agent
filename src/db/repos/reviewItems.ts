@@ -16,8 +16,8 @@ export interface ReviewItemRow extends ReviewItemInput {
   ts: number;
 }
 
-/** Populates the "For Nathan — review queue" section of the Foreman's Log. Stub for
- *  Phase 1; used by Sprint 2's capture path. */
+/** Structured store for the "For Nathan — review queue". Not used yet: the capture path
+ *  writes the queue straight into the Foreman's Log note (src/vault/writer.ts). */
 export class ReviewItemsRepo {
   constructor(private readonly db: DB) {}
 

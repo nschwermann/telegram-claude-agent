@@ -1,5 +1,5 @@
-// Prompt building for the engine. Phase 1 only needs the persona + the /ping health-check
-// prompt; the capture/posting prompts arrive in later sprints.
+// Prompt building for the engine: the persona (system prompt), the per-turn reply prompt, the
+// /ping health check, the capture classifier, and the proactive-response composer.
 
 // The durable system prompt — set once when a chat's session starts, then retained across
 // the session (with compaction) as the conversation resumes. Per-turn prompts stay minimal.
@@ -23,7 +23,7 @@ export function personaSystemPrompt(botUsername?: string): string {
 /** Default persona prompt (no known handle) — for scripts/tests. */
 export const PERSONA_SYSTEM_PROMPT = personaSystemPrompt();
 
-/** Phase-1 health-check prompt: prove the listener -> claude -p -> skill -> channel path. */
+/** /ping health-check prompt: prove the listener -> claude -p -> skill -> channel path. */
 export function buildPingPrompt(replyToMessageId: number): string {
   return [
     'A user ran /ping in the Futures Foundry channel — this is a health check.',

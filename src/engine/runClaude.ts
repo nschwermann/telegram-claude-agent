@@ -46,9 +46,10 @@ interface ClaudeJsonResult {
 }
 
 // The skill CLIs are invoked through bin/ launchers that pin the Node better-sqlite3 was built
-// for, never `node` on PATH: claude -p's Bash tool runs a login shell, and ~/.zprofile puts
-// Hermes's Node 22 first, which can't load the Node-24 native module (and trips macOS file
-// access prompts). Paths derive from cwd (= repo root for the listener).
+// for, never `node` on PATH: claude -p's Bash tool runs a login shell, whose profile can put a
+// different Node first (on the original host, another tool's bundled Node 22), which can't load
+// the Node-24 native module (and trips macOS file-access prompts). Paths derive from cwd
+// (= repo root for the listener).
 function skillCliPath(): string {
   return resolve(process.cwd(), 'bin/foundry-tg');
 }

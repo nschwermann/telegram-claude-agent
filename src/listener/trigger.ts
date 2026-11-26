@@ -1,7 +1,8 @@
 // Reactive path: decide whether an incoming message warrants a reply, then drive
 // claude -p -> telegram skill -> channel. Updates arriving here are already scoped to the
-// configured group by the loop. The engine has no file-read tools, so replies can draw on
-// channel context + persona only — never vault content (that gated path is Sprint 2.6).
+// configured group by the loop. Replies draw on channel context, files shared in the chat and
+// (DM only) Google reads. The F10 sharing gate for vault content (src/vault/sourceBoundary.ts)
+// is built and tested but not yet wired into this path; see docs/VAULT-HOME.md.
 import type { Message, Update } from 'grammy/types';
 import type { AppConfig } from '../config.js';
 import type { Repos } from '../db/repos/index.js';

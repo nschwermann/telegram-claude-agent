@@ -8,7 +8,7 @@ export interface NoteWrittenInput {
   source_message_id?: number | null;
 }
 
-/** Records vault writes. Stub for Phase 1; the capture writers in Sprint 2 use it. */
+/** Records every vault write the capture pipeline makes (path + kind), for audit. */
 export class NotesWrittenRepo {
   constructor(private readonly db: DB) {}
 
