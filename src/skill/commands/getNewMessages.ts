@@ -4,6 +4,7 @@ import type { Ctx, Flags } from '../context.js';
 const schema = z.object({
   since: z.coerce.number().int().nonnegative().default(0),
   limit: z.coerce.number().int().positive().max(100).default(100),
+  chat: z.enum(['current', 'group']).default('current'),
 });
 
 interface Attachment {
@@ -32,11 +33,20 @@ function attachmentsFromRaw(raw: string | null): Attachment[] {
 
 /** Read new messages from the SQLite cache the listener populates. NEVER calls
  *  getUpdates — that would fight the listener for the long-poll offset. Includes any file
- *  attachments (use read-file --file-id to read them). */
+ *  attachments (use read-file --file-id to read them).
+ *
+ *  Scoped to the chat this run answers: a group run never sees the owner's DM. A DM run may
+ *  look at the group with `--chat group` (the owner is in it). */
 export async function getNewMessages(flags: Flags, ctx: Ctx) {
-  const { since, limit } = schema.parse({ since: flags.since, limit: flags.limit });
+  const { since, limit, chat } = schema.parse({ since: flags.since, limit: flags.limit, chat: flags.chat });
+  const run = ctx.cfg.targetChatId;
+  const isDmRun = ctx.cfg.dmChatId !== undefined && run === ctx.cfg.dmChatId;
+  if (chat === 'group' && !isDmRun && run !== ctx.cfg.chatId) {
+    throw new Error('--chat group is only available from the owner\'s DM');
+  }
+  const chatId = chat === 'group' ? ctx.cfg.chatId : run;
 
-  const rows = ctx.repos.messages.getSinceWithRaw(since, limit);
+  const rows = ctx.repos.messages.getSinceWithRawInChats(since, [chatId], limit);
   const messages = rows.map((m) => {
     const attachments = attachmentsFromRaw(m.raw);
     return {
@@ -53,6 +63,7 @@ export async function getNewMessages(flags: Flags, ctx: Ctx) {
 
   const lastRow = rows.at(-1);
   return {
+    chat_id: chatId,
     messages,
     count: messages.length,
     max_update_id: lastRow ? lastRow.update_id : since,

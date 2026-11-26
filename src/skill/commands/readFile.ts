@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ingestTelegramFile } from '../../documents/ingest.js';
+import { markTainted } from '../../engine/runState.js';
 import type { Ctx, Flags } from '../context.js';
 
 const schema = z.object({
@@ -18,6 +19,7 @@ export async function readFile(flags: Flags, ctx: Ctx) {
     mime: flags.mime,
   });
 
+  markTainted('file');
   const r = await ingestTelegramFile(
     ctx.api,
     { botToken: ctx.cfg.botToken, downloadDir: ctx.cfg.downloadDir },

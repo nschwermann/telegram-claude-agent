@@ -5,17 +5,18 @@ import 'dotenv/config';
 // refresh token (read-only scopes). Each command loads ONLY the Google API it needs (lazy
 // dynamic import), so a calendar query never pulls in the gmail/drive libraries. READ is
 // broad; what reaches the GROUP is gated by F10 + the no-personal-data-leak rule.
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OAuth2Client } from 'google-auth-library';
-import { extractText } from '../documents/extract.js';
+import { extractText, safeLocalName } from '../documents/extract.js';
 import {
   authorizedOAuthClient,
   calendarClient,
   driveClient,
   gmailClient,
 } from '../google/auth.js';
+import { markTainted } from '../engine/runState.js';
 import { childLogger } from '../logger.js';
 
 const log = childLogger('gskill');
@@ -128,6 +129,7 @@ async function calFind(flags: Flags, auth: OAuth2Client) {
 }
 
 async function mailSearch(flags: Flags, auth: OAuth2Client) {
+  markTainted('mail');
   const gmail = await gmailClient(auth);
   const q = str(flags.q);
   const limit = Math.min(num(flags.limit, 10), 25);
@@ -168,8 +170,11 @@ async function driveResolve(flags: Flags, auth: OAuth2Client) {
 }
 
 const MAX_TEXT = 2_000_000;
+/** Binary Drive files are downloaded whole before extraction; refuse anything bigger. */
+export const DRIVE_MAX_BYTES = 25 * 1024 * 1024;
 
 async function driveRead(flags: Flags, auth: OAuth2Client) {
+  markTainted('drive');
   const drive = await driveClient(auth);
   const id = str(flags.id);
   if (!id) return { ok: false as const, error: '--id required' };
@@ -199,21 +204,38 @@ async function driveRead(flags: Flags, auth: OAuth2Client) {
   }
 
   // Binary (PDF / DOCX / etc.): download the bytes and extract text via system tools.
+  const size = Number(meta.data.size ?? 0);
+  if (size > DRIVE_MAX_BYTES) {
+    return { ok: false as const, reason: 'oversize' as const, name, mimeType: mime, bytes: size };
+  }
   const bin = await drive.files.get(
     { fileId: id, alt: 'media', supportsAllDrives: true },
-    { responseType: 'arraybuffer' },
+    { responseType: 'arraybuffer', maxContentLength: DRIVE_MAX_BYTES },
   );
   const buf = Buffer.from(bin.data as unknown as ArrayBuffer);
-  const local = join(mkdtempSync(join(tmpdir(), 'foundry-drive-')), name || id);
-  writeFileSync(local, buf);
-  const ex = await extractText(local, mime, name);
+  const dir = mkdtempSync(join(tmpdir(), 'foundry-drive-'));
+  let ex;
+  try {
+    const local = join(dir, safeLocalName(name));
+    writeFileSync(local, buf);
+    ex = await extractText(local, mime, name);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
   if (!ex.ok) {
     return { ok: false as const, reason: 'extract_failed' as const, name, mimeType: mime, detail: ex.reason };
   }
   return { ok: true as const, name, mimeType: mime, bytes: buf.length, text: ex.text };
 }
 
+/** Commands a run answering the team group may use. Mail is the owner's alone: in the group,
+ *  anyone could ask the bot to search it. The engine passes FOUNDRY_RUN_SCOPE per run. */
+const GROUP_COMMANDS = new Set(['cal-agenda', 'cal-find', 'drive-resolve', 'drive-read']);
+
 async function dispatch(command: string | undefined, flags: Flags, auth: OAuth2Client): Promise<unknown> {
+  if (process.env.FOUNDRY_RUN_SCOPE !== 'dm' && command && !GROUP_COMMANDS.has(command)) {
+    return { ok: false, error: `${command} is only available in the owner's private DM` };
+  }
   switch (command) {
     case 'cal-agenda':
       return calAgenda(flags, auth);

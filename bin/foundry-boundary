@@ -1,0 +1,5 @@
+#!/bin/sh
+# PreToolUse hook for group-chat engine runs (dist/skill/boundary.js) on the pinned Node.
+set -e
+. "$(dirname "$0")/pinned-node.sh"
+exec "$node_bin" "$repo/dist/skill/boundary.js" "$@"

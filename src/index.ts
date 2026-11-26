@@ -104,7 +104,10 @@ async function main(): Promise<void> {
     if (debouncer) {
       for (const u of updates) {
         const m = u.message;
-        if (!m || m.from?.is_bot || m.from?.id === botId) continue;
+        // Capture is for the team group only. The owner's DM (personal mail, agent screens,
+        // anything they tell the bot privately) must never be staged into the team's Inbox.
+        if (!m || m.chat.id !== cfg.telegramChatId) continue;
+        if (m.from?.is_bot || m.from?.id === botId) continue;
         // Capture text, captioned media, and bare file/photo drops (a file dropped in the
         // channel should always land in the Inbox — even with no caption).
         const text =

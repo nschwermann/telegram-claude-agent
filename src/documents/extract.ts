@@ -5,7 +5,7 @@
 import { execFile } from 'node:child_process';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join, relative } from 'node:path';
+import { basename, extname, isAbsolute, join, relative } from 'node:path';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
@@ -13,6 +13,11 @@ const exec = promisify(execFile);
 /** Cap extracted text so a huge doc can't blow up the engine's context. */
 const MAX_CHARS = 200_000;
 const MAX_BUFFER = 32 * 1024 * 1024;
+
+/** Zip limits, checked from the archive's own directory before anything is unpacked, so a
+ *  zip bomb or a symlink trick never touches the disk. */
+export const ZIP_MAX_ENTRIES = 2000;
+export const ZIP_MAX_UNCOMPRESSED = 200 * 1024 * 1024;
 
 export interface ExtractResult {
   ok: boolean;
@@ -23,6 +28,14 @@ export interface ExtractResult {
 const TEXTUTIL_EXTS = new Set(['docx', 'doc', 'rtf', 'odt', 'html', 'htm', 'wordml']);
 const TEXT_EXTS = new Set(['txt', 'md', 'markdown', 'csv', 'tsv', 'json', 'log', 'yaml', 'yml']);
 
+/** Local name for a file whose name came from someone else (a Drive file's name, say). That
+ *  name is attacker-controlled (anyone can share a file called `../../.zshrc`), so it never
+ *  becomes part of a path: only a short, plain extension survives, for type detection. */
+export function safeLocalName(driveName: string): string {
+  const ext = extname(driveName).toLowerCase();
+  return /^\.[a-z0-9]{1,8}$/.test(ext) ? `drive-file${ext}` : 'drive-file';
+}
+
 function extOf(fileName: string): string {
   return (fileName.split('.').pop() ?? '').toLowerCase();
 }
@@ -31,6 +44,8 @@ export async function extractText(
   localPath: string,
   mime: string | null,
   fileName: string,
+  /** Zips are unpacked one level deep only: a zip inside a zip is skipped, not opened. */
+  inArchive = false,
 ): Promise<ExtractResult> {
   const ext = extOf(fileName);
   const m = (mime ?? '').toLowerCase();
@@ -51,6 +66,7 @@ export async function extractText(
       return { ok: true, text: stdout.slice(0, MAX_CHARS) };
     }
     if (ext === 'zip' || m === 'application/zip' || m === 'application/x-zip-compressed') {
+      if (inArchive) return { ok: false, reason: 'nested zip skipped' };
       return await extractZip(localPath);
     }
     if (m.startsWith('text/') || TEXT_EXTS.has(ext)) {
@@ -91,9 +107,53 @@ async function extractPptx(localPath: string): Promise<ExtractResult> {
   return { ok: true, text: parts.join('\n\n').slice(0, MAX_CHARS) };
 }
 
+export interface ZipEntry {
+  name: string;
+  /** Uncompressed size in bytes. */
+  size: number;
+  symlink: boolean;
+}
+
+/** Parse zipinfo's default listing (`unzip -Z`), one line per entry:
+ *  `<perms> <version> <os> <size> <attrs> <method> <date> <time> <name>`. */
+export function parseZipListing(listing: string): ZipEntry[] {
+  const entries: ZipEntry[] = [];
+  for (const line of listing.split('\n')) {
+    const mt = /^(\S{6,12})\s+\d+\.\d+\s+\S+\s+(\d+)\s+\S+\s+\S+\s+\S+\s+\S+\s+(.+)$/.exec(line);
+    if (!mt) continue;
+    entries.push({ name: mt[3]!, size: Number(mt[2]), symlink: mt[1]!.startsWith('l') });
+  }
+  return entries;
+}
+
+/** Why an archive must not be unpacked, or null if it is safe to. */
+export function zipRefusal(entries: ZipEntry[]): string | null {
+  if (entries.length > ZIP_MAX_ENTRIES) return `zip has ${entries.length} entries (max ${ZIP_MAX_ENTRIES})`;
+  const total = entries.reduce((n, e) => n + e.size, 0);
+  if (total > ZIP_MAX_UNCOMPRESSED) {
+    return `zip unpacks to ${Math.round(total / 1048576)} MB (max ${ZIP_MAX_UNCOMPRESSED / 1048576} MB)`;
+  }
+  for (const e of entries) {
+    // A symlink entry could point the extractor at any file on this machine, or let a later
+    // entry be written through it, outside the temp dir.
+    if (e.symlink) return `zip contains a symlink (${e.name})`;
+    if (isAbsolute(e.name) || e.name.split(/[\\/]/).includes('..')) {
+      return `zip entry escapes the archive (${e.name})`;
+    }
+  }
+  return null;
+}
+
 /** Unzip to a temp dir and extract text from each supported file inside, concatenated with
- *  a header per entry. Nested unsupported files are skipped. Temp dir is always cleaned up. */
+ *  a header per entry. The archive's directory is vetted first (size, entry count, symlinks,
+ *  path traversal). Unsupported files are skipped. The temp dir is always cleaned up. */
 async function extractZip(localPath: string): Promise<ExtractResult> {
+  const { stdout: listing } = await exec('unzip', ['-Z', localPath], { maxBuffer: MAX_BUFFER });
+  const entries = parseZipListing(listing);
+  if (entries.length === 0) return { ok: false, reason: 'zip is empty or unreadable' };
+  const refusal = zipRefusal(entries);
+  if (refusal) return { ok: false, reason: refusal };
+
   const tmp = await mkdtemp(join(tmpdir(), 'ff-zip-'));
   try {
     await exec('unzip', ['-qq', '-o', localPath, '-d', tmp], { maxBuffer: MAX_BUFFER });
@@ -102,7 +162,7 @@ async function extractZip(localPath: string): Promise<ExtractResult> {
     let total = 0;
     for (const f of files) {
       if (total >= MAX_CHARS) break;
-      const ex = await extractText(f, null, basename(f));
+      const ex = await extractText(f, null, basename(f), true);
       if (ex.ok && ex.text) {
         const chunk = `===== ${relative(tmp, f)} =====\n${ex.text}`;
         parts.push(chunk);
@@ -116,13 +176,14 @@ async function extractZip(localPath: string): Promise<ExtractResult> {
   }
 }
 
+/** Regular files only: a symlink that got past the listing check is never followed. */
 async function listFilesRecursive(dir: string): Promise<string[]> {
   const entries = await readdir(dir, { withFileTypes: true });
   const out: string[] = [];
   for (const e of entries) {
     const full = join(dir, e.name);
     if (e.isDirectory()) out.push(...(await listFilesRecursive(full)));
-    else out.push(full);
+    else if (e.isFile()) out.push(full);
   }
   return out;
 }

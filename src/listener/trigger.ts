@@ -1,8 +1,8 @@
 // Reactive path: decide whether an incoming message warrants a reply, then drive
 // claude -p -> telegram skill -> channel. Updates arriving here are already scoped to the
 // configured group by the loop. Replies draw on channel context, files shared in the chat and
-// (DM only) Google reads. The F10 sharing gate for vault content (src/vault/sourceBoundary.ts)
-// is built and tested but not yet wired into this path; see docs/VAULT-HOME.md.
+// Google reads (mail in the DM only). Group runs read the vault through the F10 gate
+// (src/vault/readGate.ts, installed per run by engine/runClaude.ts).
 import type { Message, Update } from 'grammy/types';
 import type { AppConfig } from '../config.js';
 import type { Repos } from '../db/repos/index.js';
@@ -98,6 +98,24 @@ function senderName(m: Message): string {
 }
 
 
+/** Who a forwarded message originally came from, or undefined if it isn't a forward. */
+export function forwardSource(m: Message): string | undefined {
+  const o = m.forward_origin;
+  if (!o) return undefined;
+  switch (o.type) {
+    case 'user':
+      return o.sender_user.username ? `@${o.sender_user.username}` : o.sender_user.first_name;
+    case 'hidden_user':
+      return o.sender_user_name;
+    case 'chat':
+      return o.sender_chat.title ?? 'a chat';
+    case 'channel':
+      return o.chat.title ?? 'a channel';
+    default:
+      return 'someone else';
+  }
+}
+
 /** Build the onUpdates handler for runLoop. Responds to at most one message per batch. */
 export function makeReactiveTrigger(deps: TriggerDeps) {
   return async function onUpdates(updates: Update[]): Promise<void> {
@@ -126,7 +144,15 @@ export function makeReactiveTrigger(deps: TriggerDeps) {
       { cfg: deps.cfg, repos: deps.repos, botUsername: deps.botUsername },
       {
         chatId,
-        prompt: buildTurnPrompt(senderName(m), msgText, m.message_id, isDm, attachments, fromOwnerDm),
+        prompt: buildTurnPrompt(
+          senderName(m),
+          msgText,
+          m.message_id,
+          isDm,
+          attachments,
+          fromOwnerDm,
+          forwardSource(m),
+        ),
         model: deps.cfg.claudeModelHeavy, // Sonnet 5 for substantive replies
         enableGoogle: true, // Calendar/Gmail/Drive read, in group + DM
         // herdr agent controls: the owner's own DM only (chat id == their user id, sender too).

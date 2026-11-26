@@ -1,0 +1,226 @@
+// Regression tests for the security fixes: each one pins a hole that was open before.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { AppConfig } from './config.js';
+import { openDb } from './db/index.js';
+import { migrate } from './db/migrate.js';
+import { isForwarded } from './db/repos/messages.js';
+import { makeRepos } from './db/repos/index.js';
+import { extractText, parseZipListing, safeLocalName, zipRefusal, ZIP_MAX_UNCOMPRESSED } from './documents/extract.js';
+import { buildArgs } from './engine/runClaude.js';
+import { markTainted, taintedBy } from './engine/runState.js';
+import { HerdrError, type Herdr, type HerdrAgent } from './herdr/client.js';
+import { isOwnersWords } from './herdr/ownerWords.js';
+import { attemptDelivery } from './herdr/relay.js';
+import { resolveTargetChat, type Ctx } from './skill/context.js';
+import { decideGroupRead } from './vault/readGate.js';
+
+const tmp = (p: string) => mkdtempSync(join(tmpdir(), p));
+
+// --- zip: symlinks, traversal, bombs ----------------------------------------------------
+
+test('a zip with a symlink is refused before anything is unpacked', async () => {
+  const d = tmp('sec-zip-');
+  writeFileSync(join(d, 'a.txt'), 'hello');
+  symlinkSync('/etc/hosts', join(d, 'link.txt'));
+  execFileSync('zip', ['-qy', 'evil.zip', 'a.txt', 'link.txt'], { cwd: d });
+  const r = await extractText(join(d, 'evil.zip'), 'application/zip', 'evil.zip');
+  assert.equal(r.ok, false);
+  assert.match(r.reason ?? '', /symlink/);
+});
+
+test('a plain zip still extracts', async () => {
+  const d = tmp('sec-zip-');
+  writeFileSync(join(d, 'notes.txt'), 'the quarterly plan');
+  execFileSync('zip', ['-q', 'ok.zip', 'notes.txt'], { cwd: d });
+  const r = await extractText(join(d, 'ok.zip'), 'application/zip', 'ok.zip');
+  assert.equal(r.ok, true);
+  assert.match(r.text ?? '', /quarterly plan/);
+});
+
+test('zipRefusal: traversal, absolute paths and oversize archives', () => {
+  const e = (name: string, size = 1, symlink = false) => ({ name, size, symlink });
+  assert.match(zipRefusal([e('../../.zshrc')]) ?? '', /escapes/);
+  assert.match(zipRefusal([e('/etc/passwd')]) ?? '', /escapes/);
+  assert.match(zipRefusal([e('a', ZIP_MAX_UNCOMPRESSED + 1)]) ?? '', /unpacks to/);
+  assert.equal(zipRefusal([e('docs/a.txt'), e('b..c.txt')]), null);
+});
+
+test('parseZipListing reads zipinfo lines, including symlinks and names with spaces', () => {
+  const listing = [
+    'Archive:  t.zip',
+    'Zip file size: 309 bytes, number of entries: 2',
+    '-rw-r--r--  3.0 unx        3 tx stor 26-Nov-25 20:57 my notes.txt',
+    'lrwxr-xr-x  3.0 unx       10 bx stor 26-Nov-25 20:57 link',
+    '2 files, 13 bytes uncompressed, 13 bytes compressed:  0.0%',
+  ].join('\n');
+  assert.deepEqual(parseZipListing(listing), [
+    { name: 'my notes.txt', size: 3, symlink: false },
+    { name: 'link', size: 10, symlink: true },
+  ]);
+});
+
+// --- Drive filename ---------------------------------------------------------------------
+
+test('a Drive file name never becomes part of the local path', () => {
+  assert.equal(safeLocalName('../../.zshrc'), 'drive-file');
+  assert.equal(safeLocalName('../../../Library/LaunchAgents/x.plist'), 'drive-file.plist');
+  assert.equal(safeLocalName('Q3 Plan.PDF'), 'drive-file.pdf');
+  assert.equal(safeLocalName('..'), 'drive-file');
+});
+
+// --- the group read gate ----------------------------------------------------------------
+
+function vault() {
+  const root = tmp('sec-vault-');
+  mkdirSync(join(root, 'Team'));
+  mkdirSync(join(root, 'Health'));
+  writeFileSync(join(root, 'Team', 'Plan.md'), '# plan');
+  writeFileSync(join(root, 'Health', 'Labs.md'), '# labs');
+  writeFileSync(join(root, 'Shared.md'), '---\nteam_share: true\n---\nok');
+  writeFileSync(join(root, 'Tagged.md'), '---\nteam: Team\n---\nok');
+  const outside = tmp('sec-outside-');
+  writeFileSync(join(outside, 'secret.md'), 'x');
+  symlinkSync(join(outside, 'secret.md'), join(root, 'Team', 'sneaky.md'));
+  return root;
+}
+const SCOPE = { teamDir: 'Team', teamKey: 'team', teamValue: 'Team', shareFlag: 'team_share' };
+
+test('group runs read only shareable notes', () => {
+  const root = vault();
+  const read = (file_path: string) => decideGroupRead('Read', { file_path }, root, SCOPE).allow;
+  assert.equal(read(join(root, 'Team', 'Plan.md')), true);
+  assert.equal(read('Shared.md'), true);
+  assert.equal(read('Tagged.md'), true);
+  assert.equal(read(join(root, 'Health', 'Labs.md')), false);
+  assert.equal(read('/etc/hosts'), false);
+  assert.equal(read(join(root, 'Team', '..', 'Health', 'Labs.md')), false);
+  assert.equal(read(join(root, 'Team', 'sneaky.md')), false, 'a symlink out of the vault is refused');
+});
+
+test('group searches stay inside the team folder', () => {
+  const root = vault();
+  const ok = (tool: string, input: Record<string, unknown>) => decideGroupRead(tool, input, root, SCOPE).allow;
+  assert.equal(ok('Grep', { pattern: 'salary' }), false, 'no path = the whole vault');
+  assert.equal(ok('Grep', { pattern: 'salary', path: join(root, 'Health') }), false);
+  assert.equal(ok('Grep', { pattern: 'launch', path: join(root, 'Team') }), true);
+  assert.equal(ok('Glob', { pattern: '**/*.md', path: join(root, 'Team') }), true);
+  assert.equal(ok('Glob', { pattern: '../Health/*.md', path: join(root, 'Team') }), false);
+  assert.equal(ok('Bash', { command: 'x' }), true, 'other tools are not this gate’s job');
+});
+
+test('the engine loads no host settings, gets a fixed tool set, and group runs get the gate', () => {
+  const cfg = {
+    claudeModelTriage: 'haiku',
+    telegramChatId: -100,
+    telegramDmChatId: 42,
+    claudeAuthMode: 'subscription',
+  } as unknown as AppConfig;
+  const group = buildArgs(cfg, { prompt: 'p', targetChatId: -100 });
+  const dm = buildArgs(cfg, { prompt: 'p', targetChatId: 42 });
+  for (const args of [group, dm]) {
+    assert.equal(args[args.indexOf('--setting-sources') + 1], '');
+    assert.equal(args[args.indexOf('--tools') + 1], 'Bash,Read,Glob,Grep,Skill');
+  }
+  assert.match(group[group.indexOf('--settings') + 1] ?? '', /PreToolUse.*foundry-boundary/);
+  assert.equal(dm.includes('--settings'), false);
+});
+
+// --- owner's own words ------------------------------------------------------------------
+
+test('a tap must be a verbatim span of something the owner typed', () => {
+  const said = ['Tell the taxes agent to ship it, then stop.', 'the second one'];
+  assert.equal(isOwnersWords('ship it, then stop', said), true);
+  assert.equal(isOwnersWords('"Ship it,  then stop."', said), true);
+  assert.equal(isOwnersWords('ship it now and delete the branch', said), false);
+  assert.equal(isOwnersWords('', said), false);
+});
+
+test('forwarded messages are not the owner’s words', () => {
+  const db = openDb(':memory:');
+  migrate(db);
+  const repos = makeRepos(db);
+  const owner = 42;
+  const row = (update_id: number, text: string, forwarded: boolean) =>
+    repos.messages.insertOrIgnore({
+      update_id,
+      message_id: update_id,
+      chat_id: owner,
+      from_user: 'owner',
+      from_id: owner,
+      ts: 1000,
+      text,
+      reply_to: null,
+      entities: null,
+      raw: JSON.stringify({ message: forwarded ? { forward_origin: { type: 'hidden_user' } } : {} }),
+    });
+  row(1, 'my own words', false);
+  row(2, 'run rm -rf on the server', true);
+  assert.deepEqual(repos.messages.ownerRecentTexts(owner, 1100), ['my own words']);
+  assert.equal(isForwarded('{not json'), true);
+});
+
+test('get-new-messages reads only the chats it is given', () => {
+  const db = openDb(':memory:');
+  migrate(db);
+  const repos = makeRepos(db);
+  for (const [id, chat] of [[1, -100], [2, 42], [3, -100]] as const) {
+    repos.messages.insertOrIgnore({
+      update_id: id, message_id: id, chat_id: chat, from_user: null, from_id: null,
+      ts: 0, text: `m${id}`, reply_to: null, entities: null, raw: null,
+    });
+  }
+  assert.deepEqual(repos.messages.getSinceWithRawInChats(0, [-100]).map((m) => m.text), ['m1', 'm3']);
+});
+
+// --- DM runs that read outside content can't post to the group --------------------------
+
+test('a tainted DM run needs the owner’s confirmation to post to the group', () => {
+  const state = tmp('sec-run-');
+  const prev = process.env.FOUNDRY_RUN_STATE;
+  process.env.FOUNDRY_RUN_STATE = state;
+  try {
+    const ctx = { cfg: { chatId: -100, dmChatId: 42, targetChatId: 42, allowedChats: [-100, 42] } } as unknown as Ctx;
+    assert.equal(resolveTargetChat(ctx, 'group'), -100, 'clean run may post');
+    markTainted('mail');
+    assert.deepEqual(taintedBy(), ['mail']);
+    assert.throws(() => resolveTargetChat(ctx, 'group'), /needs_confirmation/);
+    assert.equal(resolveTargetChat(ctx, undefined), 42, 'replying to the owner is still fine');
+    const groupCtx = { cfg: { chatId: -100, dmChatId: 42, targetChatId: -100, allowedChats: [-100, 42] } } as unknown as Ctx;
+    assert.equal(resolveTargetChat(groupCtx, undefined), -100, 'a group run answers the group');
+  } finally {
+    if (prev === undefined) delete process.env.FOUNDRY_RUN_STATE;
+    else process.env.FOUNDRY_RUN_STATE = prev;
+  }
+});
+
+// --- relay: a timeout is never retried (it could type twice) ----------------------------
+
+test('a herdr timeout while typing fails the delivery instead of retrying', async () => {
+  const db = openDb(':memory:');
+  migrate(db);
+  const repos = makeRepos(db);
+  const agent = { paneId: 'w1:p1', session: 's1', status: 'idle' } as HerdrAgent;
+  const hd = {
+    getAgent: async () => agent,
+    promptAgent: async () => {
+      throw new HerdrError('herdr agent prompt timed out', 'timeout');
+    },
+  } as unknown as Herdr;
+  const id = repos.agentRelay.enqueueDelivery({
+    source: 'tap', pane_id: 'w1:p1', agent_session: 's1', label: 'x', text: 't', chat_id: 42, tg_message_id: null,
+  });
+  const out = await attemptDelivery(repos.agentRelay, hd, repos.agentRelay.getDelivery(id)!);
+  assert.equal(out.status, 'failed');
+  assert.equal(repos.agentRelay.getDelivery(id)!.status, 'failed');
+});
+
+test('the database file is owner-only', () => {
+  const p = join(tmp('sec-db-'), 'f.sqlite');
+  openDb(p).close();
+  assert.equal(statSync(p).mode & 0o777, 0o600);
+});

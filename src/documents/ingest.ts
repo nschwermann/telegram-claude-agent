@@ -82,7 +82,7 @@ export async function ingestTelegramFile(
   }
 
   const name = target.fileName ?? basename(file.file_path);
-  mkdirSync(cfg.downloadDir, { recursive: true });
+  mkdirSync(cfg.downloadDir, { recursive: true, mode: 0o700 });
   const localPath = join(cfg.downloadDir, `${fileId}_${basename(file.file_path)}`);
 
   let buf: Buffer;

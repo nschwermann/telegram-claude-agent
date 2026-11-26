@@ -1,6 +1,7 @@
 // Shared execution context for the `foundry-tg` skill CLI. Built once per invocation.
 // Secrets/paths arrive (absolute) via the env that the engine wrapper injects.
 import { loadSkillConfig, type SkillConfig } from '../config.js';
+import { taintedBy } from '../engine/runState.js';
 import { openDb, type DB } from '../db/index.js';
 import { migrate } from '../db/migrate.js';
 import { makeRepos, type Repos } from '../db/repos/index.js';
@@ -49,6 +50,16 @@ export function resolveTargetChat(ctx: Ctx, to?: string | boolean): number {
   if (!ctx.cfg.allowedChats.includes(target)) {
     throw new Error(
       `target chat ${target} is not in the allowlist [${ctx.cfg.allowedChats.join(', ')}]`,
+    );
+  }
+  // A run from the owner's DM that has read outside content (an email, a Drive doc, a file, an
+  // agent's screen) may not post to the group: that content could be steering it. The owner
+  // confirms in a fresh message, and that run is clean.
+  const tainted = taintedBy();
+  if (target === ctx.cfg.chatId && ctx.cfg.targetChatId !== ctx.cfg.chatId && tainted.length > 0) {
+    throw new Error(
+      `needs_confirmation: this turn read outside content (${tainted.join(', ')}), so it can't post to the group. ` +
+        'Send the owner the exact draft in their DM and ask them to confirm; post it when they reply.',
     );
   }
   return target;

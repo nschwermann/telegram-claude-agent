@@ -130,6 +130,11 @@ export async function attemptDelivery(
     if (err instanceof HerdrError && err.code === 'agent_not_found') {
       return fail(`pane ${row.pane_id} is gone`);
     }
+    // A timeout leaves it unknown whether the text was typed. Retrying could type it twice into
+    // an agent that acts on it, so give up and let the owner check.
+    if (err instanceof HerdrError && err.code === 'timeout') {
+      return fail('herdr timed out typing it; it may or may not have arrived');
+    }
     return giveBack(errText(err), { status: 'retry', error: errText(err) });
   }
   relay.markDelivered(row.id);

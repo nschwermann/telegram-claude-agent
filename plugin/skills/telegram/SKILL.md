@@ -29,7 +29,8 @@ __REPO_DIR__/bin/foundry-tg get-new-messages --since 0 --limit 100
 ```
 - `--since <update_id>` (default 0): return messages with update_id greater than this.
 - `--limit <n>` (default 100, max 100).
-- Output: `{ "messages": [...], "count": N, "max_update_id": M }`. Pass `max_update_id` back as the next `--since`.
+- `--chat group` (optional, __OWNER__'s DM only): read the __TEAM__ group instead of the current chat. Messages are always scoped to one chat.
+- Output: `{ "chat_id": C, "messages": [...], "count": N, "max_update_id": M }`. Pass `max_update_id` back as the next `--since`.
 - Messages with a file carry an `attachments: [{file_id, file_name, mime}]` array — read those with `read-file`.
 
 ### read-file
@@ -50,6 +51,7 @@ __REPO_DIR__/bin/foundry-tg send-message --to group --text "Good luck at the lun
 ```
 - `--text <string>` (required).
 - `--to group|dm|<chatId>` (optional): destination. Default = current chat. Use `--to group` to post in the __TEAM__ group (e.g. when __OWNER__ asks you from their DM to say something there).
+  - If it fails with `needs_confirmation`, this turn read outside content (an email, a Drive doc, a file, an agent's screen). Send __OWNER__ the exact draft in the DM and ask them to confirm; post it on their reply.
 - `--reply-to <message_id>` (optional): reply in-thread.
 - `--html` or `--markdown` (optional): parse mode. Default plain text.
 - Output: `{ "ok": true, "message_id": N, "ts": T, "chat_id": C }`, or `{ "ok": true, "muted": true, "chat_id": C }`. The `chat_id` tells you exactly where it went — only claim you posted somewhere if this confirms it.
@@ -60,7 +62,7 @@ Download a file shared in the channel (Telegram cloud limit is 20 MB).
 __REPO_DIR__/bin/foundry-tg download-file --file-id <file_id>
 ```
 - `--file-id <id>` (required).
-- `--dest <dir>` (optional).
+- `--dest <subfolder>` (optional): a subfolder of the download dir; anything outside it is refused.
 - Output on success: `{ "ok": true, "local_path": "...", "bytes": N, "mime": "...", "file_name": "...", "sha": "..." }`.
 - Output on failure: `{ "ok": false, "reason": "oversize" | "not_found" | "error", ... }`.
 

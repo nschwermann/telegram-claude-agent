@@ -24,7 +24,7 @@ Upcoming events on the primary calendar. Output: `{count, events:[{id,summary,st
 Find events matching a query (e.g. an invite from Alex). Output like cal-agenda.
 
 ### mail-search --q "gmail query" [--limit 10]
-Search Gmail (standard query syntax, e.g. `from:alex newer_than:7d`). Output:
+**__OWNER__'s DM only** (refused in the group). Search Gmail (standard query syntax, e.g. `from:alex newer_than:7d`). Output:
 `{count, messages:[{id,threadId,from,subject,date,snippet}]}`.
 
 ### drive-resolve --url "<drive link>"  (or --id <fileId>)

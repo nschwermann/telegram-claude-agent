@@ -30,7 +30,7 @@ fi
 AGENT_PATH="$(dirname "$NODE_BIN"):$HOME/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 mkdir -p "$HOME/Library/LaunchAgents"
-mkdir -p "$LOG_DIR"
+mkdir -p "$LOG_DIR" && chmod 700 "$LOG_DIR"   # logs quote chat messages: owner-only
 
 sed \
   -e "s#__NODE_BIN__#$NODE_BIN#g" \

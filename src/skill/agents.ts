@@ -16,7 +16,10 @@ import { openDb } from '../db/index.js';
 import { migrate } from '../db/migrate.js';
 import { AgentRelayRepo } from '../db/repos/agentRelay.js';
 import { herdr, loadDirectory, type HerdrAgent, type HerdrDirectory } from '../herdr/client.js';
+import { markTainted } from '../engine/runState.js';
+import { isOwnersWords } from '../herdr/ownerWords.js';
 import { agentLabel, attemptDelivery, formatTapForPane, matchAgents } from '../herdr/relay.js';
+import { MessagesRepo } from '../db/repos/messages.js';
 import { getProfile, poss } from '../profile.js';
 
 type Flags = Record<string, string | boolean>;
@@ -102,6 +105,7 @@ async function main(): Promise<number> {
           emit(r.error);
           return 1;
         }
+        markTainted('agent-screen');
         const lines = Math.min(Math.max(Number(flags.lines) || 60, 10), 300);
         const screen = await herdr.readAgent(r.agent.paneId, lines);
         emit({ ok: true, ...summarize(r.agent, r.ws), output: tidy(screen) });
@@ -113,6 +117,18 @@ async function main(): Promise<number> {
         const text = typeof flags.text === 'string' ? flags.text.trim() : '';
         if (!ref) throw new Error('--agent <ref> is required');
         if (!text) throw new Error('--text <message> is required');
+        // Enforced here, not just asked of the engine: the text must be the owner's own words.
+        const ownerTexts = new MessagesRepo(db).ownerRecentTexts(cfg.dmChatId, Math.floor(Date.now() / 1000));
+        if (!isOwnersWords(text, ownerTexts)) {
+          emit({
+            ok: false,
+            error:
+              "--text must be the owner's own words, copied verbatim from a message they typed in this DM " +
+              '(you may drop only the addressing, e.g. "tell the taxes agent"). Paraphrases, your own wording, ' +
+              'and forwarded text are refused.',
+          });
+          return 1;
+        }
         const r = await resolveOne(ref);
         if ('error' in r) {
           emit(r.error);

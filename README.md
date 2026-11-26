@@ -40,15 +40,16 @@ Key design choices (full log in [`docs/DECISIONS.md`](docs/DECISIONS.md), ADRs i
 
 - **The engine is a skill-driving CLI process, not an SDK loop.** `claude -p` runs on a Claude
   subscription by default. Auth is swappable via `CLAUDE_AUTH_MODE`; Haiku handles triage and a
-  larger model writes replies. Each run's `--allowedTools` lists only the skill CLIs that run may
-  use, so any other tool that needs permission is denied.
+  larger model writes replies. Each run loads none of the host's Claude settings, CLAUDE.md files
+  or skills (`--setting-sources ""`), gets only `Bash, Read, Glob, Grep, Skill`, and its
+  `--allowedTools` lists only the skill CLIs that run may use.
 - **The listener owns the Telegram offset** in SQLite. A batch's ingest and checkpoint advance
   happen in one transaction, so a crash loses nothing and replays dedupe.
-- **Data boundary.** The engine works inside the whole vault, but it may only *share* material
-  scoped to the team. Today the persona prompt, the skills' guardrails and the per-run tool
-  allowlist carry that rule (the agents skill exists only on the owner's DM turns). The
-  deny-by-default resolver that will gate vault-sourced posts, `src/vault/sourceBoundary.ts`,
-  is built and tested but not yet wired into a posting path (see `docs/VAULT-HOME.md`).
+- **Data boundary, enforced in code.** In the owner's DM the whole vault is open. A run that
+  answers the team group gets a PreToolUse hook (`bin/foundry-boundary`) that lets Read reach only
+  notes the deny-by-default resolver (`src/vault/sourceBoundary.ts`) calls shareable, and keeps
+  Grep/Glob inside the team folder. Group runs can't search mail, can't see the DM's messages,
+  and passive capture never reads the DM. See [Security model](#security-model).
 - **Identity is configuration** (ADR-005). `src/profile.ts` reads the owner, team, persona and
   vault layout from `.env`; `SKILL.md` files get the same values at build time.
 - **Pinned Node.** better-sqlite3 is a native module, so every CLI runs through
@@ -275,6 +276,26 @@ The bot's @-handle isn't configured: it comes from Telegram (`getMe`) at startup
 | `HERDR_BIN_PATH` | `herdr` | Path to herdr if it isn't on the LaunchAgent's PATH |
 | `LAUNCHD_LABEL` | `local.foundry-bot` | LaunchAgent label (the installer and `bin/` launchers both read it) |
 | `LOG_DIR` | `~/Library/Logs/foundry-bot` | Where the LaunchAgent writes `out.log` / `err.log` |
+
+## Security model
+
+The bot runs `claude -p` on your machine with your credentials, and anyone in the team group can
+talk to it. What stops a message, a shared file or an email from turning that into access:
+
+| Risk | Control |
+|---|---|
+| A group member reads your private notes | Group runs: Read gated to shareable notes, searches confined to the team folder (`src/vault/readGate.ts`) |
+| A group member searches your mail | `mail-search` works only in a DM run |
+| The DM leaks into the group or the vault Inbox | `get-new-messages` is scoped to the run's chat; capture reads the group only |
+| Injected text (email, Drive doc, file, agent screen) steers a DM run | That run is marked tainted and can't post to the group; you confirm in a fresh message |
+| The engine taps an agent with words you didn't say | `tap` refuses text that isn't a verbatim span of a message you typed in the DM in the last 30 minutes; forwards don't count |
+| The host's Claude settings widen the engine | `--setting-sources ""` and a fixed `--tools` list |
+| A shared file writes or reads outside its temp dir | Drive names never become paths; zips with symlinks, `..` entries, >2000 entries or >200 MB unpacked are refused; nested zips aren't opened |
+| A download lands anywhere | `download-file --dest` must be a subfolder of `DOWNLOAD_DIR` |
+| Local data is readable by other users | DB, download and log directories are owner-only |
+
+Residual risk: a DM run that has read outside content can still *answer you* with whatever that
+content says, and calendar invites (event titles) are not treated as outside content.
 
 ## Docs
 

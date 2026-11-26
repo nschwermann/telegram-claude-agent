@@ -2,7 +2,9 @@
 // loaded per-invocation via --plugin-dir (so it never touches the owner's interactive
 // sessions). Secrets for the skill ride in the child ENV, never argv.
 import { spawn } from 'node:child_process';
-import { resolve } from 'node:path';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import type { AppConfig } from '../config.js';
 import { childLogger } from '../logger.js';
 
@@ -69,6 +71,30 @@ function agentsCliPath(): string {
   return resolve(process.cwd(), 'bin/foundry-agents');
 }
 
+function boundaryHookPath(): string {
+  return resolve(process.cwd(), 'bin/foundry-boundary');
+}
+
+/** The built-in tools an engine run gets at all. Everything else (Write, Edit, WebFetch,
+ *  subagents, workflows…) doesn't exist for it, whatever a settings file might allow. */
+export const ENGINE_TOOLS = 'Bash,Read,Glob,Grep,Skill';
+
+/** Does this run answer the owner's private DM (vs. the team group)? */
+export function isDmRun(cfg: AppConfig, targetChatId?: number): boolean {
+  return cfg.telegramDmChatId !== undefined && targetChatId === cfg.telegramDmChatId;
+}
+
+/** --settings for a group run: the F10 read gate as a PreToolUse hook on the vault tools. */
+export function groupRunSettings(hookPath: string): string {
+  return JSON.stringify({
+    hooks: {
+      PreToolUse: [
+        { matcher: 'Read|Grep|Glob', hooks: [{ type: 'command', command: `'${hookPath.replace(/'/g, "'\\''")}'` }] },
+      ],
+    },
+  });
+}
+
 export function buildArgs(cfg: AppConfig, opts: RunClaudeOptions): string[] {
   // Tight allowlist: the telegram skill + its CLI (always). In -p mode anything not allowed
   // is denied. The google skill (Calendar/Gmail/Drive) is added only for runs that opt in, and
@@ -90,11 +116,20 @@ export function buildArgs(cfg: AppConfig, opts: RunClaudeOptions): string[] {
     pluginDir(),
     '--permission-mode',
     'default',
+    // Load none of the host's settings, CLAUDE.md files, skills or plugins: the engine runs as
+    // the bot, not as the owner's interactive Claude (whose settings may allow far more).
+    '--setting-sources',
+    '',
+    '--tools',
+    ENGINE_TOOLS,
     '--allowedTools',
     ...allowedTools,
     '--output-format',
     'json',
   ];
+  if (!isDmRun(cfg, opts.targetChatId ?? cfg.telegramChatId)) {
+    args.push('--settings', groupRunSettings(boundaryHookPath()));
+  }
   if (opts.resumeSessionId) {
     args.push('--resume', opts.resumeSessionId);
   }
@@ -107,7 +142,7 @@ export function buildArgs(cfg: AppConfig, opts: RunClaudeOptions): string[] {
   return args;
 }
 
-function buildEnv(cfg: AppConfig, targetChatId?: number): NodeJS.ProcessEnv {
+function buildEnv(cfg: AppConfig, targetChatId: number | undefined, runState: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
 
   // COST GUARDRAIL: in subscription mode the CLI must use the logged-in OAuth/keychain
@@ -135,6 +170,11 @@ function buildEnv(cfg: AppConfig, targetChatId?: number): NodeJS.ProcessEnv {
   // The launchers run this exact Node (the one the listener itself is running on).
   env.FOUNDRY_NODE = process.execPath;
   env.LOG_LEVEL = cfg.logLevel;
+  // Which audience this run answers (the google skill keeps mail to the DM), the vault root
+  // for the group read gate, and the run's private state dir (see engine/runState.ts).
+  env.FOUNDRY_RUN_SCOPE = isDmRun(cfg, targetChatId ?? cfg.telegramChatId) ? 'dm' : 'group';
+  env.VAULT_PATH = cfg.vaultPath;
+  env.FOUNDRY_RUN_STATE = runState;
   // GOOGLE_* (client id/secret/refresh token) are already inherited via process.env from
   // the listener's .env, so the google skill child can auth; it's only *usable* when the
   // run opts into the google allowlist.
@@ -144,7 +184,8 @@ function buildEnv(cfg: AppConfig, targetChatId?: number): NodeJS.ProcessEnv {
 
 export function runClaude(cfg: AppConfig, opts: RunClaudeOptions): Promise<EngineResult> {
   const args = buildArgs(cfg, opts);
-  const env = buildEnv(cfg, opts.targetChatId);
+  const runState = mkdtempSync(join(tmpdir(), 'foundry-run-'));
+  const env = buildEnv(cfg, opts.targetChatId, runState);
 
   return new Promise<EngineResult>((resolvePromise) => {
     let settled = false;
@@ -153,6 +194,7 @@ export function runClaude(cfg: AppConfig, opts: RunClaudeOptions): Promise<Engin
       settled = true;
       clearTimeout(timer);
       clearTimeout(killTimer);
+      rmSync(runState, { recursive: true, force: true });
       resolvePromise(r);
     };
 

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { z } from 'zod';
 import { fileDownloadUrl } from '../../telegram/client.js';
 import { errMsg, type Ctx, type Flags } from '../context.js';
@@ -35,10 +35,16 @@ export async function downloadFile(flags: Flags, ctx: Ctx) {
     return { ok: false as const, reason: 'error' as const, detail: 'getFile returned no file_path' };
   }
 
-  const destDir = dest ?? ctx.cfg.downloadDir;
-  mkdirSync(destDir, { recursive: true });
+  // --dest is a subfolder of the download dir, never an arbitrary path: the engine must not be
+  // talked into writing a file anywhere on this machine.
+  const destDir = dest ? resolve(ctx.cfg.downloadDir, dest) : ctx.cfg.downloadDir;
+  const rel = relative(ctx.cfg.downloadDir, destDir);
+  if (rel.startsWith('..') || isAbsolute(rel)) {
+    return { ok: false as const, reason: 'error' as const, detail: '--dest must be a subfolder of the download dir' };
+  }
+  mkdirSync(destDir, { recursive: true, mode: 0o700 });
   const fileName = basename(file.file_path);
-  const localPath = join(destDir, `${fileId}_${fileName}`);
+  const localPath = join(destDir, `${basename(fileId)}_${fileName}`);
 
   const res = await fetch(fileDownloadUrl(ctx.cfg.botToken, file.file_path));
   if (!res.ok) {
