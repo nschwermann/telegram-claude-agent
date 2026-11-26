@@ -15,10 +15,11 @@ while [ -L "$self" ]; do
   case "$link" in /*) self="$link" ;; *) self="$(dirname "$self")/$link" ;; esac
 done
 repo="$(cd "$(dirname "$self")/.." && pwd)"
+. "$repo/ops/env-get.sh"
 
 node_bin="${FOUNDRY_NODE:-}"
 if [ ! -x "$node_bin" ]; then
-  plist="$HOME/Library/LaunchAgents/com.futuresfoundry.foundrybot.plist"
+  plist="$HOME/Library/LaunchAgents/$(env_get LAUNCHD_LABEL local.foundry-bot).plist"
   node_bin=""
   [ -f "$plist" ] && node_bin="$(plutil -extract ProgramArguments.0 raw "$plist" 2>/dev/null || true)"
 fi

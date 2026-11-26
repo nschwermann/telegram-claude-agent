@@ -5,10 +5,15 @@
 # Prereqs: `pnpm build` has been run (dist/index.js exists) and .env is filled in.
 set -euo pipefail
 
-LABEL="com.futuresfoundry.foundrybot"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-TEMPLATE="$SCRIPT_DIR/$LABEL.plist"
+# shellcheck source=ops/env-get.sh
+. "$SCRIPT_DIR/env-get.sh"
+
+# Both configurable in .env (LAUNCHD_LABEL, LOG_DIR). bin/pinned-node.sh reads the same label.
+LABEL="$(env_get LAUNCHD_LABEL local.foundry-bot)"
+LOG_DIR="$(env_get LOG_DIR "$HOME/Library/Logs/foundry-bot")"
+TEMPLATE="$SCRIPT_DIR/launchagent.plist.template"
 DEST="$HOME/Library/LaunchAgents/$LABEL.plist"
 
 NODE_BIN="$(command -v node)"
@@ -25,13 +30,15 @@ fi
 AGENT_PATH="$(dirname "$NODE_BIN"):$HOME/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 mkdir -p "$HOME/Library/LaunchAgents"
-mkdir -p "$HOME/Library/Logs/foundry-bot"
+mkdir -p "$LOG_DIR"
 
 sed \
   -e "s#__NODE_BIN__#$NODE_BIN#g" \
   -e "s#__REPO_DIR__#$REPO_DIR#g" \
   -e "s#__PATH__#$AGENT_PATH#g" \
   -e "s#__HOME__#$HOME#g" \
+  -e "s#__LABEL__#$LABEL#g" \
+  -e "s#__LOG_DIR__#$LOG_DIR#g" \
   "$TEMPLATE" > "$DEST"
 
 echo "wrote $DEST"
@@ -41,6 +48,7 @@ launchctl unload "$DEST" 2>/dev/null || true
 launchctl load -w "$DEST"
 
 echo "loaded $LABEL"
-echo "logs: $HOME/Library/Logs/foundry-bot/{out,err}.log"
+echo "logs: $LOG_DIR/{out,err}.log"
 echo "manage: launchctl list | grep $LABEL   # status"
 echo "        launchctl unload $DEST          # stop"
+echo "restart: launchctl kickstart -k gui/$(id -u)/$LABEL"

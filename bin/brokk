@@ -1,5 +1,5 @@
 #!/bin/sh
-# brokk — text Nathan from a Claude agent in a herdr pane, via Foreman Brokk's Telegram DM.
+# brokk — text the owner from a Claude agent in a herdr pane, via Foreman Brokk's Telegram DM.
 #   brokk ask "<question>"     reply arrives in this pane as a new prompt
 #   brokk notify "<update>"    one-way FYI
 # Symlinked onto PATH (~/.local/bin/brokk); runs on the pinned Node (see bin/pinned-node.sh).
