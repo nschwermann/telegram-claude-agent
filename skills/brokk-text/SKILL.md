@@ -1,6 +1,6 @@
 ---
 name: brokk-text
-description: Text __OWNER__ on their phone (Telegram, via __BOT__) from a Claude agent running in a herdr pane, and get their answer back in this pane. Use when you need a decision or input from __OWNER__ to keep going and they isn't at the terminal, or to tell them long-running work is done or blocked. Triggers on "text me", "ping me", "message me when done", "ask __OWNER__", "let me know on my phone".
+description: Text __OWNER__ on their phone (Telegram, via __BOT__) from a Claude agent running in a herdr pane, and get their answer back in this pane. Use when you need a decision or input from __OWNER__ to keep going and they aren't at the terminal, or to tell them long-running work is done or blocked. Triggers on "text me", "ping me", "message me when done", "ask __OWNER__", "let me know on my phone".
 allowed-tools: Bash(brokk:*)
 ---
 
