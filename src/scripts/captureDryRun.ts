@@ -12,12 +12,12 @@ import { foremanLogPath, foundryBotInboxDir } from '../vault/writer.js';
 const cfg = loadConfig();
 const scratch = mkdtempSync(join(tmpdir(), 'foundry-dryrun-'));
 
-// A representative burst of FF channel chatter.
+// A representative burst of team channel chatter.
 const sample = [
   { from: 'alex', ts: 1782860000, text: 'Just got off with Chris Lee at Northwind — they want a API sandbox demo Friday.' },
   { from: 'sam', ts: 1782860060, text: 'Nice. I can wire up the sandbox creds, but someone needs to own the deck.' },
   { from: 'jordan', ts: 1782860120, text: 'I shared the draft deck here: https://drive.google.com/file/d/abc123/view' },
-  { from: 'alex', ts: 1782860180, text: 'Decision: we demo the live sandbox, not slides. Nathan can you prep it by Thursday EOD?' },
+  { from: 'alex', ts: 1782860180, text: 'Decision: we demo the live sandbox, not slides. Sam, can you prep it by Thursday EOD?' },
   { from: 'jordan', ts: 1782860240, text: 'Open question — do we loop in Robin Hayes on this or keep it internal for now?' },
   { from: 'alex', ts: 1782860300, text: '@ForemanBrokkBot can you review the deck and send me your feedback before the July 8 meeting?' },
 ];

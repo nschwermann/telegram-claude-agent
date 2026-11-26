@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// `brokk ask|notify "<text>"` — lets a Claude agent running in a herdr pane text Nathan via
-// Brokk's Telegram DM. Nathan's swipe-reply is typed back into the pane by the listener.
+// `brokk ask|notify "<text>"` — lets a Claude agent running in a herdr pane text the owner via
+// Brokk's Telegram DM. The owner's swipe-reply is typed back into the pane by the listener.
 //
 // Runs from ANY cwd (whatever project the agent is in), so it must not touch config.ts —
 // that loads `.env` from cwd via dotenv/config. It reads this repo's own .env explicitly.
@@ -16,14 +16,15 @@ import { migrate } from '../db/migrate.js';
 import { AgentRelayRepo, type AgentMessageKind } from '../db/repos/agentRelay.js';
 import { herdr, loadDirectory } from '../herdr/client.js';
 import { agentLabel, formatForTelegram } from '../herdr/relay.js';
+import { loadProfile, poss, type Profile } from '../profile.js';
 import { makeApi } from '../telegram/client.js';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const MAX_TEXT = 3500; // Telegram caps a message at 4096; leave room for the header/footer.
 
 const USAGE = `usage:
-  brokk ask "<question>"      text Nathan a question; his reply arrives in this pane as a new prompt
-  brokk notify "<update>"     text Nathan an FYI (done / blocked / needs a look); no reply expected
+  brokk ask "<question>"      text the owner a question; the reply arrives in this pane as a new prompt
+  brokk notify "<update>"     text the owner an FYI (done / blocked / needs a look); no reply expected
   (text may also come on stdin:  echo "..." | brokk ask -)`;
 
 interface RelayEnv {
@@ -33,6 +34,7 @@ interface RelayEnv {
   perHour: number;
   perPanePerHour: number;
   muted: boolean;
+  profile: Profile;
 }
 
 function boolish(v: string | undefined): boolean {
@@ -41,13 +43,13 @@ function boolish(v: string | undefined): boolean {
 
 function loadRelayEnv(): RelayEnv {
   const envPath = resolve(REPO_ROOT, '.env');
-  if (!existsSync(envPath)) throw new Error(`Brokk config not found at ${envPath}`);
+  if (!existsSync(envPath)) throw new Error(`foundry-bot config not found at ${envPath}`);
   const env = parse(readFileSync(envPath));
   const strip = (v: string | undefined) => (v ?? '').replace(/\s+#.*$/, '').trim() || undefined;
   const botToken = strip(env.TELEGRAM_BOT_TOKEN);
   const dm = strip(env.TELEGRAM_DM_CHAT_ID);
-  if (!botToken) throw new Error('TELEGRAM_BOT_TOKEN missing from Brokk .env');
-  if (!dm || !Number.isFinite(Number(dm))) throw new Error('TELEGRAM_DM_CHAT_ID missing from Brokk .env');
+  if (!botToken) throw new Error(`TELEGRAM_BOT_TOKEN missing from ${envPath}`);
+  if (!dm || !Number.isFinite(Number(dm))) throw new Error(`TELEGRAM_DM_CHAT_ID missing from ${envPath}`);
   return {
     botToken,
     dmChatId: Number(dm),
@@ -59,6 +61,7 @@ function loadRelayEnv(): RelayEnv {
       boolish(process.env.AGENT_TEXTS_MUTE) ||
       boolish(strip(env.AGENT_TEXTS_MUTE)) ||
       boolish(strip(env.MUTE_SENDS)),
+    profile: loadProfile(Object.fromEntries(Object.entries(env).map(([k, v]) => [k, strip(v)]))),
   };
 }
 
@@ -102,7 +105,7 @@ async function main(): Promise<number> {
 
   const env = loadRelayEnv();
 
-  // Identify the pane for Nathan. herdr being down shouldn't stop a notify going out.
+  // Identify the pane for the owner. herdr being down shouldn't stop a notify going out.
   let label = process.cwd().split('/').filter(Boolean).at(-1) ?? 'agent';
   let session: string | null = null;
   if (paneId) {
@@ -124,10 +127,10 @@ async function main(): Promise<number> {
     const relay = new AgentRelayRepo(db);
 
     const hourAgo = Math.floor(Date.now() / 1000) - 3600;
-    // Nathan replied to / tapped this pane within the hour → this is a conversation he's
+    // The owner replied to / tapped this pane within the hour → this is a conversation they's
     // driving. It's exempt from the global cap, and the per-pane count restarts at his reply.
-    const lastFromNathan = paneId ? relay.lastNathanMessageAt(paneId) : null;
-    const inConversation = lastFromNathan !== null && lastFromNathan >= hourAgo;
+    const lastFromOwner = paneId ? relay.lastOwnerMessageAt(paneId) : null;
+    const inConversation = lastFromOwner !== null && lastFromOwner >= hourAgo;
     if (!inConversation && relay.countUnpromptedSince(hourAgo) >= env.perHour) {
       emit({ ok: false, error: `rate cap: ${env.perHour} agent texts/hour across all agents reached. Ask in your pane instead, or batch it into one message later.` });
       return 1;
@@ -135,7 +138,7 @@ async function main(): Promise<number> {
     if (paneId && relay.countForPaneCap(paneId, hourAgo) >= env.perPanePerHour) {
       emit({
         ok: false,
-        error: `rate cap: this pane sent ${env.perPanePerHour} texts in the last hour without a reply from Nathan. Batch your questions into one, or wait for him.`,
+        error: `rate cap: this pane sent ${env.perPanePerHour} texts in the last hour without a reply from ${env.profile.ownerName}. Batch your questions into one, or wait for a reply.`,
       });
       return 1;
     }
@@ -160,7 +163,7 @@ async function main(): Promise<number> {
     try {
       sent = await api.sendMessage(env.dmChatId, formatForTelegram(kind, label, text), {
         link_preview_options: { is_disabled: true },
-        // Explicit: an agent's text is meant to buzz Nathan's phone (Telegram's default too).
+        // Explicit: an agent's text is meant to buzz the owner's phone (Telegram's default too).
         disable_notification: false,
       });
     } catch (err) {
@@ -176,7 +179,7 @@ async function main(): Promise<number> {
       label,
       note:
         kind === 'ask'
-          ? "Sent. Nathan's answer will arrive in this pane as a new prompt — you don't need to wait or poll. Carry on with anything that doesn't depend on it, or end your turn."
+          ? `Sent. ${poss(env.profile.ownerName)} answer will arrive in this pane as a new prompt — you don't need to wait or poll. Carry on with anything that doesn't depend on it, or end your turn.`
           : 'Sent.',
     });
     return 0;

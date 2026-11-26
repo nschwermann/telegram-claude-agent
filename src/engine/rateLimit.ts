@@ -1,5 +1,5 @@
 // In-memory sliding-window rate limiter for `claude -p` calls. `claude -p` draws from the
-// same subscription budget Nathan codes against, so the proactive path must self-cap.
+// same subscription budget the owner codes against, so the proactive path must self-cap.
 // A process restart resets the window (conservative — never over-counts).
 export class RateLimiter {
   private hits: number[] = [];

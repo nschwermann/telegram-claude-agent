@@ -63,7 +63,7 @@ async function main(): Promise<void> {
   const rateLimiter = new RateLimiter(cfg.claudeCallsPerHour);
   const reactive = makeReactiveTrigger({ cfg, repos, rateLimiter, api, botId, botUsername });
 
-  // herdr agent relay: Nathan's swipe-replies to agent texts go to the agent's pane, not to
+  // herdr agent relay: the owner's swipe-replies to agent texts go to the agent's pane, not to
   // Brokk; queued deliveries (agent at a permission prompt) are retried in the background.
   const relayDeps = { repos, api, herdr, dmChatId: cfg.telegramDmChatId };
   const routeAgentReplies = makeAgentReplyRouter(relayDeps);
@@ -85,7 +85,7 @@ async function main(): Promise<void> {
       { shadowMode: cfg.shadowMode, proactivePostsPerDay: cfg.postsPerDayCap },
       cfg.shadowMode
         ? 'passive capture ENABLED (SHADOW — writes vault; proactive replies logged, not sent)'
-        : 'passive capture ENABLED — Brokk will SPEAK UP unprompted when triage warrants it',
+        : 'passive capture ENABLED — the bot will SPEAK UP unprompted when triage warrants it',
     );
   }
 

@@ -7,7 +7,7 @@ const schema = z.object({
   replyTo: z.coerce.number().int().optional(),
 });
 
-/** Send a GIF/animation (by URL or file_id) to the FF group. Sprint-4 surface, but
+/** Send a GIF/animation (by URL or file_id) to the team group. Sprint-4 surface, but
  *  functional. chat_id is pinned to env, same as send-message. */
 export async function sendAnimation(flags: Flags, ctx: Ctx) {
   const { animation, caption, replyTo } = schema.parse({

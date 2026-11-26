@@ -1,29 +1,27 @@
 // F10 — the source boundary (PRD §5A / Source Scope & Labeling Guidelines).
 //
-// The engine can READ the whole vault, but may only SHARE Futures Foundry material to the
+// The engine can READ the whole vault, but may only SHARE the team's material to the
 // channel. This module is the deny-by-default resolver that decides, per note, whether it
 // is an allowed source for a channel post, and strips confidential callouts.
 //
-// A note is shareable iff:
-//   1. Native  — under `Futures Foundry/`, OR frontmatter `studio: Futures Foundry`; OR
-//   2. Adjacent — frontmatter `ff_share: true`.
+// A note is shareable iff (names come from the profile; defaults in parentheses):
+//   1. Native  — under VAULT_TEAM_DIR (`<TEAM_NAME>/`), OR frontmatter
+//      `<VAULT_TEAM_KEY>: <VAULT_TEAM_VALUE>` (`team: <TEAM_NAME>`); OR
+//   2. Adjacent — frontmatter `<VAULT_SHARE_FLAG>: true` (`team_share: true`).
 // Everything else is read-allowed, share-denied.
 //
 // Confidential carve-out (applies even to in-scope notes): never reproduce content inside a
 // `> [!warning] Confidential` / "do not share" callout.
 import { relative } from 'node:path';
+import { getProfile, type VaultLayout } from '../profile.js';
 
-export interface NoteMeta {
-  studio?: string;
-  ff_share?: boolean;
-  ff_relation?: string;
-  [key: string]: unknown;
-}
+/** Flat frontmatter scalars (strings and booleans). */
+export type NoteMeta = Record<string, unknown>;
 
 export type ShareReason =
   | 'native:path'
-  | 'native:studio'
-  | 'adjacent:ff_share'
+  | 'native:frontmatter'
+  | 'adjacent:share_flag'
   | 'denied:out-of-scope';
 
 export interface ShareDecision {
@@ -31,10 +29,11 @@ export interface ShareDecision {
   reason: ShareReason;
 }
 
-const FF_FOLDER = 'Futures Foundry';
+/** The part of the vault layout the share decision depends on. */
+export type ShareScope = Pick<VaultLayout, 'teamDir' | 'teamKey' | 'teamValue' | 'shareFlag'>;
 
-/** Minimal YAML frontmatter reader for the scalar keys the resolver needs (studio,
- *  ff_share). Not a full YAML parser — intentionally narrow and dependency-free. */
+/** Minimal YAML frontmatter reader for the scalar keys the resolver needs (the team key and
+ *  the share flag). Not a full YAML parser — intentionally narrow and dependency-free. */
 export function parseFrontmatter(content: string): NoteMeta {
   const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(content);
   if (!match) return {};
@@ -62,18 +61,24 @@ export function parseFrontmatter(content: string): NoteMeta {
 
 /** Is a note an allowed source for a channel post? Path is relative-to-vault or absolute
  *  (with vaultRoot). Deny-by-default. */
-export function resolveShare(vaultRoot: string, notePath: string, meta: NoteMeta): ShareDecision {
+export function resolveShare(
+  vaultRoot: string,
+  notePath: string,
+  meta: NoteMeta,
+  scope: ShareScope = getProfile().vault,
+): ShareDecision {
   const rel = notePath.startsWith('/') ? relative(vaultRoot, notePath) : notePath;
   const normalized = rel.replace(/\\/g, '/');
+  const teamDir = scope.teamDir.replace(/\/+$/, '');
 
-  if (normalized === FF_FOLDER || normalized.startsWith(`${FF_FOLDER}/`)) {
+  if (normalized === teamDir || normalized.startsWith(`${teamDir}/`)) {
     return { shareable: true, reason: 'native:path' };
   }
-  if (meta.studio === FF_FOLDER) {
-    return { shareable: true, reason: 'native:studio' };
+  if (meta[scope.teamKey] === scope.teamValue) {
+    return { shareable: true, reason: 'native:frontmatter' };
   }
-  if (meta.ff_share === true) {
-    return { shareable: true, reason: 'adjacent:ff_share' };
+  if (meta[scope.shareFlag] === true) {
+    return { shareable: true, reason: 'adjacent:share_flag' };
   }
   return { shareable: false, reason: 'denied:out-of-scope' };
 }
@@ -128,9 +133,10 @@ export function prepareForSharing(
   vaultRoot: string,
   notePath: string,
   content: string,
+  scope: ShareScope = getProfile().vault,
 ): PreparedSource {
   const meta = parseFrontmatter(content);
-  const decision = resolveShare(vaultRoot, notePath, meta);
+  const decision = resolveShare(vaultRoot, notePath, meta, scope);
   const hadConfidential = hasConfidentialCallout(content);
   return {
     shareable: decision.shareable,

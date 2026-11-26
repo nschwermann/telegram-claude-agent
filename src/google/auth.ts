@@ -1,4 +1,4 @@
-// Google OAuth for the headless bot. Brokk authenticates AS Nathan (a stored refresh
+// Google OAuth for the headless bot. Brokk authenticates AS the owner (a stored refresh
 // token) with read-only scopes. To keep startup cheap, this module imports only the small
 // google-auth-library; the heavy per-API clients (calendar/gmail/drive) are loaded LAZILY
 // via dynamic import, so a calendar query never loads the gmail/drive libraries.

@@ -31,7 +31,7 @@ export function errMsg(err: unknown): string {
 }
 
 /** The chat a send targets. Default = the originating chat (TELEGRAM_TARGET_CHAT). The model
- *  may override with `--to group|dm|<id>` (e.g. Nathan asks from his DM to post to the FF
+ *  may override with `--to group|dm|<id>` (e.g. the owner asks from their DM to post to the team
  *  group). Always validated against the allowlist. */
 export function resolveTargetChat(ctx: Ctx, to?: string | boolean): number {
   let target: number;

@@ -10,6 +10,7 @@ import type { AppConfig } from '../config.js';
 import type { Repos } from '../db/repos/index.js';
 import { RateLimiter } from '../engine/rateLimit.js';
 import type { BurstMessage } from '../engine/prompts.js';
+import { getProfile } from '../profile.js';
 import { foundryBotInboxDir } from '../vault/writer.js';
 import { makeCaptureHandler, type DocIngestor } from './pipeline.js';
 import { INBOX_DOC_MAX_CHARS, writeIngestedDocs, type IngestedDoc } from './writeCapture.js';
@@ -81,8 +82,9 @@ test('writeIngestedDocs: files a doc entry carrying the extracted contents + pro
 
     const body = readFileSync(written[0]!.path, 'utf8');
     assert.ok(body.includes('type: doc'), 'typed as doc');
-    assert.ok(body.includes('status: unprocessed'), 'Scribe will pick it up');
-    assert.ok(body.includes('studio: Futures Foundry'), 'F10 scalar present');
+    assert.ok(body.includes('status: unprocessed'), 'the curator will pick it up');
+    const { teamKey, teamValue } = getProfile().vault;
+    assert.ok(body.includes(`${teamKey}: ${teamValue}`), 'F10 scalar present');
     assert.ok(body.includes('Independent verification layer.'), 'document CONTENTS embedded');
     assert.ok(body.includes('/tmp/dl/FID1_file.docx'), 'local copy path recorded');
     assert.ok(body.includes('4.8 KB'), 'human-readable size');

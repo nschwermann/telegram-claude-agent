@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import 'dotenv/config';
 // `foundry-google <command> [--flags]` — read-only Calendar / Gmail / Drive for the engine.
-// Prints ONE line of JSON to stdout; logs to stderr. Authenticates as Nathan via the stored
+// Prints ONE line of JSON to stdout; logs to stderr. Authenticates as the owner via the stored
 // refresh token (read-only scopes). Each command loads ONLY the Google API it needs (lazy
 // dynamic import), so a calendar query never pulls in the gmail/drive libraries. READ is
 // broad; what reaches the GROUP is gated by F10 + the no-personal-data-leak rule.

@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { classifyBurst, extractJson, parseCaptureResult } from './classify.js';
 import { writeCaptureToVault } from './writeCapture.js';
-import { foremanLogPath } from '../vault/writer.js';
+import { getProfile } from '../profile.js';
+import { foremanLogPath, reviewQueueHeading } from '../vault/writer.js';
 
 function tmpVault(): string {
   return mkdtempSync(join(tmpdir(), 'foundry-cap-'));
@@ -103,27 +104,28 @@ test('writeCaptureToVault: writes log, review items, and Inbox entries', () => {
     assert.ok(log.includes('draft insight: Northwind wants sandbox'), 'insight in review queue');
     assert.ok(log.includes('open question: Who owns'), 'question in review queue');
     // review-queue items must be under the review section, not Activity
-    assert.ok(log.indexOf('## For Nathan') < log.indexOf('draft insight'));
+    assert.ok(log.indexOf(`## ${reviewQueueHeading()}`) < log.indexOf('draft insight'));
 
     // One Inbox entry per item (decision + action + doc + insight + question + followup = 6).
     const inbox = r.notesWritten.filter((n) => n.kind === 'inbox');
     assert.equal(inbox.length, 6, 'one Inbox entry per item');
-    // The followup is the tracked commitment (the Scribe registers it into Follow-ups.md).
+    // The followup is the tracked commitment (the curator registers it into Follow-ups.md).
     const followupEntry = inbox.find((n) => readFileSync(n.path, 'utf8').includes('type: followup'));
     assert.ok(followupEntry, 'followup Inbox entry written');
     assert.ok(readFileSync(followupEntry!.path, 'utf8').includes('Owed to:'), 'followup names who is owed');
-    // Brokk writes only Foreman's Log + Inbox — never Tasks/ directly (the Scribe makes tasks).
+    // The bot writes only its daily log + Inbox — never task notes directly (the curator makes tasks).
     assert.ok(
       r.notesWritten.every((n) => n.kind === 'log' || n.kind === 'inbox'),
       'only log + inbox kinds',
     );
 
-    // Inbox entries carry the Scribe / F10 schema (flat scalars) + provenance.
+    // Inbox entries carry the curator / F10 schema (flat scalars) + provenance.
     const actionEntry = inbox.find((n) => readFileSync(n.path, 'utf8').includes('type: action'));
     assert.ok(actionEntry, 'action Inbox entry written');
     const content = readFileSync(actionEntry!.path, 'utf8');
     assert.ok(content.includes('status: unprocessed'), 'status flat scalar');
-    assert.ok(content.includes('studio: Futures Foundry'), 'studio flat scalar for F10');
+    const { teamKey, teamValue } = getProfile().vault;
+    assert.ok(content.includes(`${teamKey}: ${teamValue}`), 'team flat scalar for F10');
     assert.ok(content.includes('source_msgs:'), 'provenance recorded');
     assert.ok(content.includes('Prep API demo'), 'finding body present');
     assert.ok(content.includes('> **alex:**'), 'source quote present');

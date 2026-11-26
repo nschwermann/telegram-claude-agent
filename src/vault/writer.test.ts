@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { test } from 'node:test';
+import { getProfile } from '../profile.js';
 import {
   appendActivity,
   appendBlock,
   appendToSection,
   ensureFile,
   foremanLogPath,
+  reviewQueueHeading,
   slugify,
   writeTaskNote,
 } from './writer.js';
@@ -35,11 +37,11 @@ test('appendActivity creates the Foreman Log with template and inserts under Act
     const p = appendActivity(root, '2026-06-30', '- 09:00 — logged a decision [[X]]');
     assert.equal(p, foremanLogPath(root, '2026-06-30'));
     const c = readFileSync(p, 'utf8');
-    assert.ok(c.includes("# Foreman's Log — 2026-06-30"));
+    assert.ok(c.includes(`# ${basename(getProfile().vault.logDir)} — 2026-06-30`));
     assert.ok(c.includes('## Activity'));
     assert.ok(c.includes('- 09:00 — logged a decision [[X]]'));
     // entry must sit under Activity, before the review-queue section
-    assert.ok(c.indexOf('logged a decision') < c.indexOf('## For Nathan'));
+    assert.ok(c.indexOf('logged a decision') < c.indexOf(`## ${reviewQueueHeading()}`));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

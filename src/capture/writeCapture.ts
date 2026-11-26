@@ -1,13 +1,15 @@
 // Deterministically write a CaptureResult into the vault via the tested writer. This is
 // the SHADOW-MODE capture sink: it writes notes but NEVER posts to the channel.
 //
-// Per the FF charter, Brokk writes to ONLY two places:
-//   1. Foreman's Log — its own activity timeline + a "For Nathan" review queue (drafts).
-//   2. The FF Inbox — one structured entry per finding (schema: Inbox/_about.md), which the
-//      Scribe later ingests into FF knowledge (project/people notes, Tasks). Brokk never
+// The bot writes to ONLY two places (paths from the profile, src/profile.ts):
+//   1. Its daily log (VAULT_LOG_DIR) — its own activity timeline + an owner-facing review
+//      queue (drafts).
+//   2. The Inbox (VAULT_INBOX_DIR) — one structured entry per finding, which a curator agent
+//      later ingests into the team's knowledge (project/people notes, tasks). The bot never
 //      writes organized notes directly — so an action becomes an Inbox `action` entry, not a
-//      Tasks/ note; the Scribe makes the task.
+//      task note; the curator makes the task.
 import { basename } from 'node:path';
+import { getProfile } from '../profile.js';
 import {
   appendActivity,
   appendReviewItem,
@@ -87,7 +89,7 @@ function sourceRef(opts: WriteOpts): { line: string; block?: string } {
   const msgs = (opts.sources ?? []).filter((m) => m.text);
   const who = [...new Set(msgs.map((m) => m.from).filter((f): f is string => !!f))].join(', ');
   const line =
-    `Telegram (FF group), ${opts.dateStr} ${opts.timeStr}` +
+    `Telegram (${getProfile().teamName} group), ${opts.dateStr} ${opts.timeStr}` +
     (who ? `, from ${who}` : '') +
     (msgs.length ? ` (${msgs.length} msg${msgs.length > 1 ? 's' : ''})` : '');
   const block = msgs.length
@@ -98,7 +100,7 @@ function sourceRef(opts: WriteOpts): { line: string; block?: string } {
 
 /** File one Inbox `doc` entry per document dropped in the channel, carrying its extracted
  *  contents. Runs on EVERY burst that has attachments — independent of whether the classifier
- *  judged the surrounding chatter worth capturing. The Scribe distils these into FF notes. */
+ *  judged the surrounding chatter worth capturing. The curator distils these into team notes. */
 export function writeIngestedDocs(
   vaultRoot: string,
   docs: IngestedDoc[],
@@ -143,7 +145,7 @@ export function writeIngestedDocs(
       type: 'doc',
       title: doc.name,
       body: [
-        `\`${doc.name}\` — shared in the Futures Foundry channel on ${opts.dateStr}.`,
+        `\`${doc.name}\` — shared in the ${getProfile().teamName} group on ${opts.dateStr}.`,
         '',
         ...meta,
         '',
@@ -174,7 +176,7 @@ export function writeCaptureToVault(
   const ingestedNames = attachments.map((a) => a.name);
   const classifierDocs = result.docs.filter((d) => !namesIngestedDoc(d.title, ingestedNames));
 
-  // 1. Foreman's Log activity block — Brokk's own timeline of the burst.
+  // 1. Daily-log activity block — the bot's own timeline of the burst.
   const activity: string[] = [`- ${opts.timeStr} — ${result.summary || 'captured channel activity'}`];
   for (const d of result.decisions) activity.push(`    - decision: ${d}`);
   for (const name of ingestedNames) activity.push(`    - doc ingested: ${name}`);
@@ -183,11 +185,11 @@ export function writeCaptureToVault(
   const logPath = appendActivity(vaultRoot, opts.dateStr, activity.join('\n'));
   notesWritten.push({ path: logPath, kind: 'log' });
 
-  // 2. Insights + open questions -> Foreman's Log review queue (Nathan-facing drafts).
+  // 2. Insights + open questions -> the daily log's review queue (owner-facing drafts).
   for (const i of result.insights) appendReviewItem(vaultRoot, opts.dateStr, `- draft insight: ${i}`);
   for (const q of result.questions) appendReviewItem(vaultRoot, opts.dateStr, `- open question: ${q}`);
 
-  // 3. One Inbox entry per item -> the Scribe ingests these into FF knowledge.
+  // 3. One Inbox entry per item -> the curator ingests these into the team's knowledge.
   const src = sourceRef(opts);
   const items: { type: InboxEntryType; title: string; body: string }[] = [
     ...result.decisions.map((d) => ({ type: 'decision' as const, title: d, body: d })),
@@ -211,7 +213,7 @@ export function writeCaptureToVault(
         '',
         `- **Owed to:** ${f.who || '—'}`,
         `- **Due:** ${f.due || '—'}`,
-        '- **Material:** the item(s) shared in this burst — the Scribe links the distilled note when registering this in `Follow-ups.md`.',
+        `- **Material:** the item(s) shared in this burst — the curator links the distilled note when registering this in \`${getProfile().vault.followupsNote}\`.`,
       ].join('\n'),
     })),
   ];

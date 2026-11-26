@@ -69,7 +69,7 @@ CREATE TABLE notes_written (
   ts                INTEGER NOT NULL DEFAULT (unixepoch())
 );
 
--- 6. review_items (the "For Nathan" queue; populated in Sprint 2).
+-- 6. review_items (the "For the owner" queue; populated in Sprint 2).
 CREATE TABLE review_items (
   id                INTEGER PRIMARY KEY AUTOINCREMENT,
   kind              TEXT NOT NULL CHECK (kind IN ('doc-to-review','withheld-insight','open-question','maybe-action')),
@@ -120,9 +120,9 @@ ALTER TABLE notes_written_new RENAME TO notes_written;`,
   {
     version: 5,
     name: 'agent-relay',
-    // herdr agent relay. agent_messages = what a Claude agent in a herdr pane texted Nathan
+    // herdr agent relay. agent_messages = what a Claude agent in a herdr pane texted the owner
     // (a question, or an FYI), keyed by the Telegram message that carried it so a swipe-reply
-    // routes back. agent_deliveries = text queued to be typed INTO a pane (Nathan's reply, or a
+    // routes back. agent_deliveries = text queued to be typed INTO a pane (the owner's reply, or a
     // "tap" Brokk relays on his say-so) — a queue, because a pane at a permission prompt can't
     // take input yet. Deliberately NOT the posts table: session.ts counts posts rows to tell
     // whether an engine turn spoke, so an agent texting mid-turn would fake a send.
@@ -165,7 +165,7 @@ CREATE INDEX agent_deliveries_status ON agent_deliveries (status, created_at);`,
   {
     version: 6,
     name: 'agent-relay-conversation',
-    // A text an agent sends while Nathan is chatting with it (he replied to / tapped that pane
+    // A text an agent sends while the owner is chatting with it (they replied to / tapped that pane
     // within the hour) is conversation, not an unprompted interruption: it's exempt from the
     // global cap. The per-pane cap resets to 0 on each reply (computed, no column needed).
     up: `ALTER TABLE agent_messages ADD COLUMN in_conversation INTEGER NOT NULL DEFAULT 0;

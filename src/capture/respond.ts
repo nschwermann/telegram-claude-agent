@@ -114,7 +114,7 @@ export async function maybeRespond(
       chatId: target.chatId,
       prompt: buildProactivePrompt(messages, why, target.messageId, docs),
       model: cfg.claudeModelHeavy, // escalate: Haiku triaged, the heavy model actually speaks
-      enableGoogle: true, // so a scheduling question can be answered from Nathan's calendar
+      enableGoogle: true, // so a scheduling question can be answered from the owner's calendar
     },
   );
 
@@ -151,9 +151,9 @@ export async function maybeRespond(
     log.warn({ why, muted: delivered.muted }, 'proactive composer answered without sending; delivered its text');
   }
 
-  // Record it in the VAULT, not just the posts table. The daily review runs in a Cowork
-  // sandbox that can read the vault but not this SQLite DB — without this line it is blind to
-  // everything Brokk says in the channel, and would re-raise questions he already answered.
+  // Record it in the VAULT, not just the posts table. A daily-review agent that reads the vault
+  // but not this SQLite DB would otherwise be blind to everything the bot says in the channel,
+  // and would re-raise questions it already answered.
   appendActivity(
     cfg.vaultPath,
     dateStr,

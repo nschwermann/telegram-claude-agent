@@ -44,7 +44,7 @@ const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'
 const appSchema = z.object({
   // --- Telegram ---
   telegramBotToken: z.string().min(1, 'TELEGRAM_BOT_TOKEN is required'),
-  // Primary channel = the FF group (the "channel" the F10 boundary governs).
+  // Primary channel = the team group (the "channel" the F10 boundary governs).
   telegramChatId: z.coerce.number({ message: 'TELEGRAM_CHAT_ID is required (numeric)' }).int(),
   // Optional: the owner's private DM with the bot. Positive number (= the owner's user id).
   telegramDmChatId: z.coerce.number().int().optional(),
@@ -95,7 +95,7 @@ export type AppConfig = z.infer<typeof appSchema> & {
   dbPath: string;
   downloadDir: string;
   vaultPath: string;
-  /** Chats the bot listens + reacts in (FF group + optional DM). */
+  /** Chats the bot listens + reacts in (team group + optional DM). */
   allowedChatIds: number[];
 };
 
@@ -172,9 +172,9 @@ export function loadConfig(): AppConfig {
 
 export interface SkillConfig {
   botToken: string;
-  /** The FF group chat id (also the default `--to group`). */
+  /** The team group chat id (also the default `--to group`). */
   chatId: number;
-  /** Nathan's DM chat id (`--to dm`), if configured. */
+  /** The owner's DM chat id (`--to dm`), if configured. */
   dmChatId?: number;
   /** The chat sends default to this run (the originating chat). The model may override with
    *  `--to group|dm|<id>`, validated against allowedChats. */

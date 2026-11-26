@@ -1,10 +1,10 @@
 // Listener half of the herdr agent relay.
 //
-// 1. route(): pulls Nathan's swipe-replies to agent messages out of the update batch BEFORE
+// 1. route(): pulls the owner's swipe-replies to agent messages out of the update batch BEFORE
 //    the reactive trigger / capture see them — they're for the agent, not for Brokk — and
 //    queues + attempts delivery into the agent's pane.
 // 2. a worker that retries queued deliveries (agent was at a permission prompt, herdr blipped)
-//    and tells Nathan when one lands late, or can't land at all.
+//    and tells the owner when one lands late, or can't land at all.
 import type { Message, Update } from 'grammy/types';
 import type { Repos } from '../db/repos/index.js';
 import type { AgentDeliveryRow } from '../db/repos/agentRelay.js';
@@ -19,12 +19,12 @@ export interface AgentRelayDeps {
   repos: Repos;
   api: Api;
   herdr: Herdr;
-  /** Nathan's DM chat id == his Telegram user id. Undefined disables the relay. */
+  /** The owner's DM chat id == their Telegram user id. Undefined disables the relay. */
   dmChatId: number | undefined;
 }
 
-/** Is this message Nathan, in his own DM? The ONLY source allowed to type into panes. */
-export function isFromNathanDm(m: Message, dmChatId: number | undefined): boolean {
+/** Is this message the owner, in their own DM? The ONLY source allowed to type into panes. */
+export function isFromOwnerDm(m: Message, dmChatId: number | undefined): boolean {
   return (
     dmChatId !== undefined &&
     m.chat.type === 'private' &&
@@ -52,7 +52,7 @@ async function say(api: Api, chatId: number, text: string, replyTo?: number | nu
   }
 }
 
-/** Tell Nathan how a delivery attempt went. `late` = a retry from the worker, not the first try. */
+/** Tell the owner how a delivery attempt went. `late` = a retry from the worker, not the first try. */
 export async function acknowledge(
   deps: AgentRelayDeps,
   row: AgentDeliveryRow,
@@ -104,7 +104,7 @@ export function makeAgentReplyRouter(deps: AgentRelayDeps) {
       const m = u.message;
       const replyTo = m?.reply_to_message;
       const target =
-        m && replyTo && isFromNathanDm(m, deps.dmChatId)
+        m && replyTo && isFromOwnerDm(m, deps.dmChatId)
           ? relay.findByTelegram(m.chat.id, replyTo.message_id)
           : undefined;
       if (!m || !target) {
@@ -140,7 +140,7 @@ export function makeAgentReplyRouter(deps: AgentRelayDeps) {
       relay.markAnswered(target.id);
       const row = relay.getDelivery(id)!;
       const outcome = await attemptDelivery(relay, deps.herdr, row);
-      log.info({ deliveryId: id, pane: target.pane_id, outcome: outcome.status }, 'relayed Nathan reply to agent');
+      log.info({ deliveryId: id, pane: target.pane_id, outcome: outcome.status }, 'relayed owner reply to agent');
       await acknowledge(deps, relay.getDelivery(id) ?? row, outcome, false);
     }
     return rest;

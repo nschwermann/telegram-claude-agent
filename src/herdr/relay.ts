@@ -1,18 +1,19 @@
-// The herdr agent relay — Claude agents running in herdr panes text Nathan through Brokk's
-// Telegram DM, and Nathan's answers (or "taps" he asks Brokk to relay) get typed back into
+// The herdr agent relay — Claude agents running in herdr panes text the owner through Brokk's
+// Telegram DM, and the owner's answers (or "taps" they asks Brokk to relay) get typed back into
 // those panes as a new prompt.
 //
 // Trust: this is a remote-control channel into agents that run with real permissions on this
-// Mac. Inbound text is only ever accepted from Nathan's own DM (chat id == his user id, and the
+// Mac. Inbound text is only ever accepted from the owner's own DM (chat id == their user id, and the
 // sender id must match). Outbound only ever goes to that DM.
 import type { AgentDeliveryRow, AgentMessageRow, AgentRelayRepo } from '../db/repos/agentRelay.js';
 import type { Herdr, HerdrAgent, HerdrDirectory } from './client.js';
 import { HerdrError } from './client.js';
+import { getProfile, type Profile } from '../profile.js';
 
 /** Everything typed into a pane is ONE line. herdr submits multi-line text as a bracketed
  *  paste, and Claude Code then wraps it as <pasted_content>, which its harness treats as
  *  material rather than the user speaking (verified 2026-11-25). A single line arrives as an
- *  ordinary typed user message. Nathan's own line breaks are kept visible as " ↵ ". */
+ *  ordinary typed user message. The owner's own line breaks are kept visible as " ↵ ". */
 export function oneLine(text: string): string {
   return text
     .replace(/\r\n?/g, '\n')
@@ -23,28 +24,33 @@ export function oneLine(text: string): string {
 }
 
 /** Banner on everything typed into a pane, so the agent knows the provenance and that
- *  Nathan is remote (not watching the terminal). */
-export function formatReplyForPane(question: AgentMessageRow, answer: string): string {
+ *  The owner is remote (not watching the terminal). */
+export function formatReplyForPane(
+  question: AgentMessageRow,
+  answer: string,
+  profile: Profile = getProfile(),
+): string {
+  const { ownerName: owner, botName: bot } = profile;
   const kindLine =
     question.kind === 'ask'
-      ? `[Telegram — Nathan answered your question via Brokk]`
-      : `[Telegram — Nathan replied to your update via Brokk]`;
+      ? `[Telegram — ${owner} answered your question via ${bot}]`
+      : `[Telegram — ${owner} replied to your update via ${bot}]`;
   const asked = oneLine(question.text);
   const quoted = asked.length > 200 ? `${asked.slice(0, 200)}…` : asked;
   return oneLine(
-    `${kindLine} You sent: "${quoted}" — Nathan: ${oneLine(answer)} ` +
-      `(He's away from the terminal; to ask him something else, use \`brokk ask\`.)`,
+    `${kindLine} You sent: "${quoted}" — ${owner}: ${oneLine(answer)} ` +
+      `(They're away from the terminal; to ask them something else, use \`brokk ask\`.)`,
   );
 }
 
-export function formatTapForPane(text: string): string {
+export function formatTapForPane(text: string, profile: Profile = getProfile()): string {
   return oneLine(
-    `[Telegram — message from Nathan, relayed by Brokk] ${oneLine(text)} ` +
-      `(He's away from the terminal; to reply or ask him something, use \`brokk ask\` / \`brokk notify\`.)`,
+    `[Telegram — message from ${profile.ownerName}, relayed by ${profile.botName}] ${oneLine(text)} ` +
+      `(They're away from the terminal; to reply or ask them something, use \`brokk ask\` / \`brokk notify\`.)`,
   );
 }
 
-/** Human label for a pane, as Nathan sees it in herdr: "<workspace> - <tab name>", e.g.
+/** Human label for a pane, as the owner sees it in herdr: "<workspace> - <tab name>", e.g.
  *  "Brain - brokk dev". When several agents share the tab, the agent's own name / session
  *  title is appended to tell them apart. Pane ids (w3:p36) mean nothing to him. */
 export function agentLabel(
@@ -60,7 +66,7 @@ export function agentLabel(
   return [ws, where].filter(Boolean).join(' - ') || 'agent';
 }
 
-/** The text Nathan sees in Telegram. Plain text (no parse mode) so nothing needs escaping. */
+/** The text the owner sees in Telegram. Plain text (no parse mode) so nothing needs escaping. */
 export function formatForTelegram(kind: 'ask' | 'notify', label: string, text: string): string {
   const head = kind === 'ask' ? `❓ [${label}]` : `📣 [${label}]`;
   const foot =
@@ -77,7 +83,7 @@ export type DeliveryOutcome =
   | { status: 'failed'; error: string } // permanent — pane gone / different session
   | { status: 'skipped' }; // another process holds the claim
 
-/** Deliveries older than this are given up on (Nathan is told). */
+/** Deliveries older than this are given up on (the owner is told). */
 export const DELIVERY_TTL_S = 24 * 60 * 60;
 
 /** Try once to type a queued delivery into its pane. Safe to call from several processes:
@@ -109,7 +115,7 @@ export async function attemptDelivery(
   if (!agent) return fail(`pane ${row.pane_id} is gone (closed, or herdr restarted)`);
   // The pane was reused by a different Claude session (/clear, or a fresh `claude`): the
   // context that asked the question is gone, so typing the answer there would land on a
-  // stranger. Nathan can still tap the new session deliberately.
+  // stranger. The owner can still tap the new session deliberately.
   if (row.agent_session && agent.session && agent.session !== row.agent_session) {
     return fail(`pane ${row.pane_id} is now a different Claude session`);
   }

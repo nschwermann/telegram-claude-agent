@@ -1,7 +1,7 @@
-// Thin wrapper over the `herdr` CLI (the terminal multiplexer Nathan's Claude agents run in).
+// Thin wrapper over the `herdr` CLI (the terminal multiplexer the owner's Claude agents run in).
 // We shell out rather than speak the socket protocol directly: the CLI is the stable surface,
 // and it already resolves the socket (HERDR_SOCKET_PATH or ~/.config/herdr/herdr.sock).
-// Every call passes argv as an array — no shell — so agent/Nathan text is never interpreted.
+// Every call passes argv as an array — no shell — so agent/owner text is never interpreted.
 import { execFile } from 'node:child_process';
 
 export type AgentStatus = 'idle' | 'working' | 'blocked' | 'done' | 'unknown';
@@ -32,7 +32,7 @@ export interface HerdrTab {
   label: string;
 }
 
-/** Everything needed to name an agent the way Nathan sees it in herdr. */
+/** Everything needed to name an agent the way the owner sees it in herdr. */
 export interface HerdrDirectory {
   workspaces: HerdrWorkspace[];
   tabs: HerdrTab[];

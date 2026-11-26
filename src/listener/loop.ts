@@ -17,7 +17,7 @@ export interface LoopDeps {
   db: DB;
   api: Api;
   repos: Repos;
-  /** Chats the bot listens + reacts in (FF group + optional DM). */
+  /** Chats the bot listens + reacts in (team group + optional DM). */
   allowedChatIds: number[];
   pollTimeoutS: number;
   signal: AbortSignal;
@@ -83,7 +83,7 @@ export async function runLoop(deps: LoopDeps): Promise<void> {
     offset = Math.max(...updates.map((u) => u.update_id)) + 1;
     log.debug({ count: updates.length, offset }, 'ingested batch');
 
-    // Reactive triggers fire ONLY for allowlisted chats (FF group + optional DM). Anyone
+    // Reactive triggers fire ONLY for allowlisted chats (team group + optional DM). Anyone
     // can add the bot to another group; scoping here prevents a stranger's message from
     // spawning claude -p on this machine. Capture storage is already chat-scoped above.
     if (deps.onUpdates) {

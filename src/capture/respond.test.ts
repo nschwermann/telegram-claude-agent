@@ -10,7 +10,7 @@ import type { AppConfig } from '../config.js';
 import type { Repos } from '../db/repos/index.js';
 import { RateLimiter } from '../engine/rateLimit.js';
 import type { BurstMessage } from '../engine/prompts.js';
-import { foremanLogPath } from '../vault/writer.js';
+import { foremanLogPath, reviewQueueHeading } from '../vault/writer.js';
 import { parseCaptureResult } from './classify.js';
 import { maybeRespond, type RespondDeps } from './respond.js';
 
@@ -93,9 +93,9 @@ test('SHADOW_MODE: the intent is logged for review and NO engine call is made', 
     const out = await maybeRespond(d, BURST, WARRANTED, [], '2026-07-13', '15:46');
     assert.equal(out, 'shadow');
 
-    // Nathan can judge precision from the review queue before ever letting him speak.
+    // The owner can judge precision from the review queue before ever letting them speak.
     const log = readFileSync(foremanLogPath(root, '2026-07-13'), 'utf8');
-    assert.ok(log.includes('For Nathan — review queue'), 'landed in the review queue');
+    assert.ok(log.includes(reviewQueueHeading()), 'landed in the review queue');
     assert.ok(log.includes('would have spoken up'), 'records that he wanted to speak');
     assert.ok(log.includes('which Monday slot works'), 'records WHY, so the call can be judged');
 

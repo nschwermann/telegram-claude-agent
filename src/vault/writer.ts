@@ -2,27 +2,34 @@
 // callouts, [[wikilinks]]. The cardinal rule (CLAUDE.md): NEVER overwrite human edits —
 // only append-or-create. Section inserts only ever ADD lines; task notes are create-only.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
+import { getProfile, type Profile } from '../profile.js';
 
-/** Absolute path of the Foreman's Log daily note. */
-export function foremanLogPath(vaultRoot: string, dateStr: string): string {
-  return join(vaultRoot, 'Futures Foundry', 'Projects', 'Foundry Bot', "Foreman's Log", `${dateStr}.md`);
+/** Absolute path of the bot's daily log note (VAULT_LOG_DIR, default "<team>/Foundry Bot/
+ *  Foreman's Log"). */
+export function foremanLogPath(vaultRoot: string, dateStr: string, profile: Profile = getProfile()): string {
+  return join(vaultRoot, profile.vault.logDir, `${dateStr}.md`);
 }
 
-function foremanLogTemplate(dateStr: string): string {
+/** Heading of the owner-facing section of the daily log. */
+export function reviewQueueHeading(profile: Profile = getProfile()): string {
+  return `For ${profile.ownerName} — review queue`;
+}
+
+function foremanLogTemplate(dateStr: string, profile: Profile): string {
   return [
     '---',
     'tags: [foundry-bot, foreman-log]',
     'project: Foundry Bot',
-    'studio: Futures Foundry',
+    `${profile.vault.teamKey}: ${profile.vault.teamValue}`,
     `date: ${dateStr}`,
     '---',
     '',
-    `# Foreman's Log — ${dateStr}`,
+    `# ${basename(profile.vault.logDir)} — ${dateStr}`,
     '',
     '## Activity',
     '',
-    '## For Nathan — review queue',
+    `## ${reviewQueueHeading(profile)}`,
     '',
     '## Digest',
     '',
@@ -86,22 +93,25 @@ export function appendBlock(absPath: string, block: string, headerIfNew?: string
 // --- Foreman's Log helpers -------------------------------------------------------------
 
 export function appendActivity(vaultRoot: string, dateStr: string, entry: string): string {
-  const path = foremanLogPath(vaultRoot, dateStr);
-  ensureFile(path, foremanLogTemplate(dateStr));
+  const profile = getProfile();
+  const path = foremanLogPath(vaultRoot, dateStr, profile);
+  ensureFile(path, foremanLogTemplate(dateStr, profile));
   appendToSection(path, 'Activity', entry);
   return path;
 }
 
 export function appendReviewItem(vaultRoot: string, dateStr: string, entry: string): string {
-  const path = foremanLogPath(vaultRoot, dateStr);
-  ensureFile(path, foremanLogTemplate(dateStr));
-  appendToSection(path, 'For Nathan — review queue', entry);
+  const profile = getProfile();
+  const path = foremanLogPath(vaultRoot, dateStr, profile);
+  ensureFile(path, foremanLogTemplate(dateStr, profile));
+  appendToSection(path, reviewQueueHeading(profile), entry);
   return path;
 }
 
 export function appendDigest(vaultRoot: string, dateStr: string, entry: string): string {
-  const path = foremanLogPath(vaultRoot, dateStr);
-  ensureFile(path, foremanLogTemplate(dateStr));
+  const profile = getProfile();
+  const path = foremanLogPath(vaultRoot, dateStr, profile);
+  ensureFile(path, foremanLogTemplate(dateStr, profile));
   appendToSection(path, 'Digest', entry);
   return path;
 }
@@ -122,7 +132,7 @@ export interface TaskNoteResult {
   created: boolean;
 }
 
-/** Create a task note in the vault's Tasks/ folder. Create-only: if a note with the same
+/** Create a task note in the vault's tasks folder (VAULT_TASKS_DIR, default Tasks/). Create-only: if a note with the same
  *  slug exists, it is left untouched (returns created:false). */
 export function writeTaskNote(
   vaultRoot: string,
@@ -130,7 +140,7 @@ export function writeTaskNote(
   body: string,
   opts: { project?: string; dateStr: string },
 ): TaskNoteResult {
-  const path = join(vaultRoot, 'Tasks', `${slugify(title)}.md`);
+  const path = join(vaultRoot, getProfile().vault.tasksDir, `${slugify(title)}.md`);
   const content = [
     '---',
     'tags: [task]',
@@ -148,14 +158,14 @@ export function writeTaskNote(
   return { path, created };
 }
 
-// --- Foundry Bot Inbox (Brokk stages structured findings for the Scribe) ----------------
-// Schema: Futures Foundry/Projects/Foundry Bot/Inbox/_about.md. One file per item, dated,
-// create-only. Flat-scalar frontmatter for the F10 parser + the Scribe (studio/status).
+// --- Inbox (the bot stages structured findings for a curator agent) ----------------------
+// One file per item, dated, create-only, under VAULT_INBOX_DIR. Flat-scalar frontmatter for
+// the F10 parser and the curator (team key + status).
 
 export type InboxEntryType = 'decision' | 'action' | 'doc' | 'insight' | 'gap' | 'followup';
 
-export function foundryBotInboxDir(vaultRoot: string): string {
-  return join(vaultRoot, 'Futures Foundry', 'Projects', 'Foundry Bot', 'Inbox');
+export function foundryBotInboxDir(vaultRoot: string, profile: Profile = getProfile()): string {
+  return join(vaultRoot, profile.vault.inboxDir);
 }
 
 /** A document filed by this burst, as an entry links to it: the Inbox note holding its
@@ -177,10 +187,11 @@ export interface InboxEntryInput {
   attachments?: InboxAttachment[];
 }
 
-/** Stage one structured finding into the FF Inbox for the Scribe to ingest. Create-only
+/** Stage one structured finding into the Inbox for the curator to ingest. Create-only
  *  (dated `YYYY-MM-DD--<slug>.md`, numeric suffix on same-day collisions); never overwrites. */
 export function writeInboxEntry(vaultRoot: string, e: InboxEntryInput): { path: string } {
-  const dir = foundryBotInboxDir(vaultRoot);
+  const profile = getProfile();
+  const dir = foundryBotInboxDir(vaultRoot, profile);
   const base = `${e.dateStr}--${slugify(e.title) || e.type}`;
   let path = join(dir, `${base}.md`);
   let n = 2;
@@ -188,8 +199,8 @@ export function writeInboxEntry(vaultRoot: string, e: InboxEntryInput): { path: 
   const lines = [
     '---',
     `type: ${e.type}`,
-    'area: futures-foundry',
-    'studio: Futures Foundry',
+    `area: ${slugify(profile.teamName)}`,
+    `${profile.vault.teamKey}: ${profile.vault.teamValue}`,
     `created: ${e.dateStr}`,
     'status: unprocessed',
     `source_msgs: ${JSON.stringify(e.sourceMsgs)}`,

@@ -1,5 +1,5 @@
 // Spawn the Claude Code CLI (`claude -p`) as the reasoning engine. The Telegram skill is
-// loaded per-invocation via --plugin-dir (so it never touches Nathan's interactive
+// loaded per-invocation via --plugin-dir (so it never touches the owner's interactive
 // sessions). Secrets for the skill ride in the child ENV, never argv.
 import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
@@ -12,14 +12,14 @@ export interface RunClaudeOptions {
   prompt: string;
   systemPrompt?: string;
   model?: string;
-  /** Chat the skill's sends target this run (default: the primary FF group). Must be one
+  /** Chat the skill's sends target this run (default: the primary team group). Must be one
    *  of cfg.allowedChatIds. */
   targetChatId?: number;
   /** Allow the google skill (Calendar/Gmail/Drive read) this run. Reactive turns (group and
    *  DM) and proactive responses opt in; the skill's guardrails limit what reaches the group. */
   enableGoogle?: boolean;
-  /** Allow the agents skill (list/peek/tap Nathan's herdr agents). ONLY for turns from
-   *  Nathan's own DM — it can type into panes that run with real permissions. */
+  /** Allow the agents skill (list/peek/tap the owner's herdr agents). ONLY for turns from
+   *  the owner's own DM — it can type into panes that run with real permissions. */
   enableAgents?: boolean;
   /** Resume an existing claude -p session (native conversation memory + compaction). When
    *  set, don't also pass systemPrompt — the persona is already in the session. */

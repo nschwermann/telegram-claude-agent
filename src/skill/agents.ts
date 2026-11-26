@@ -1,15 +1,15 @@
 #!/usr/bin/env node
-// `foundry-agents <command>` — Brokk's view into Nathan's herdr agents, used by the engine
-// ONLY on turns from Nathan's own DM (the allowlist is added per-run in runClaude.ts, and this
+// `foundry-agents <command>` — Brokk's view into the owner's herdr agents, used by the engine
+// ONLY on turns from the owner's own DM (the allowlist is added per-run in runClaude.ts, and this
 // CLI re-checks the run's target chat as a second lock).
 //
 //   list                                  every agent pane: label, pane id, status, cwd
 //   peek    --agent <ref> [--lines N]     recent terminal output of one agent
-//   tap     --agent <ref> --text <msg>    type a message from Nathan into an agent's pane
+//   tap     --agent <ref> --text <msg>    type a message from the owner into an agent's pane
 //   waiting                               open agent questions + agents stuck at a prompt
 //
 // <ref> is a pane id (w1:pBA) or any substring of the agent's label / title / cwd. A ref that
-// matches several agents returns {ok:false, ambiguous:[...]} — ask Nathan which one.
+// matches several agents returns {ok:false, ambiguous:[...]} — ask the owner which one.
 // stdout = one JSON line.
 import { loadSkillConfig } from '../config.js';
 import { openDb } from '../db/index.js';
@@ -17,6 +17,7 @@ import { migrate } from '../db/migrate.js';
 import { AgentRelayRepo } from '../db/repos/agentRelay.js';
 import { herdr, loadDirectory, type HerdrAgent, type HerdrDirectory } from '../herdr/client.js';
 import { agentLabel, attemptDelivery, formatTapForPane, matchAgents } from '../herdr/relay.js';
+import { getProfile, poss } from '../profile.js';
 
 type Flags = Record<string, string | boolean>;
 
@@ -66,7 +67,7 @@ async function resolveOne(ref: string): Promise<{ agent: HerdrAgent; ws: HerdrDi
   if (hits.length === 0) {
     return { error: { ok: false, error: `no agent matches "${ref}"`, agents: agents.map((a) => summarize(a, ws)) } };
   }
-  return { error: { ok: false, ambiguous: hits.map((a) => summarize(a, ws)), error: `"${ref}" matches ${hits.length} agents — ask Nathan which one` } };
+  return { error: { ok: false, ambiguous: hits.map((a) => summarize(a, ws)), error: `"${ref}" matches ${hits.length} agents — ask ${getProfile().ownerName} which one` } };
 }
 
 async function main(): Promise<number> {
@@ -74,9 +75,9 @@ async function main(): Promise<number> {
   const flags = parseFlags(rest);
   const cfg = loadSkillConfig();
 
-  // Second lock (the first is the per-run tool allowlist): only a run answering Nathan's DM.
+  // Second lock (the first is the per-run tool allowlist): only a run answering the owner's DM.
   if (cfg.dmChatId === undefined || cfg.targetChatId !== cfg.dmChatId) {
-    emit({ ok: false, error: "agent controls are only available in Nathan's private DM" });
+    emit({ ok: false, error: `agent controls are only available in ${poss(getProfile().ownerName)} private DM` });
     return 1;
   }
 
@@ -130,7 +131,7 @@ async function main(): Promise<number> {
         });
         const outcome = await attemptDelivery(relay, herdr, relay.getDelivery(id)!);
         const queued = outcome.status === 'blocked' || outcome.status === 'retry' || outcome.status === 'skipped';
-        if (outcome.status === 'blocked') relay.markBlockedNotified(id); // you're telling Nathan now
+        if (outcome.status === 'blocked') relay.markBlockedNotified(id); // you're telling the owner now
         emit({
           ok: outcome.status !== 'failed',
           status: outcome.status,
@@ -141,7 +142,7 @@ async function main(): Promise<number> {
           ...(outcome.status === 'failed' || outcome.status === 'retry' ? { error: outcome.error } : {}),
           note:
             outcome.status === 'blocked'
-              ? 'Agent is at a permission prompt; queued — it will be delivered when the prompt clears (Nathan gets a ✅ then).'
+              ? 'Agent is at a permission prompt; queued — it will be delivered when the prompt clears (the owner gets a ✅ then).'
               : queued
                 ? 'Queued; the listener retries every 15s.'
                 : undefined,

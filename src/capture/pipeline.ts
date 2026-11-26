@@ -5,7 +5,7 @@
 //   1. Document ingestion is MECHANICAL — every file dropped in the channel is downloaded,
 //      its text extracted, and one Inbox `doc` entry written with the contents. No engine, no
 //      rate limit, and no dependence on the classifier: a file always lands in the Inbox, even
-//      if the surrounding chatter is judged not worth capturing. The Scribe processes it later.
+//      if the surrounding chatter is judged not worth capturing. The curator processes it later.
 //   2. Classification is the engine call (Haiku, rate-limited) that turns the burst's *text*
 //      into decisions/actions/insights. It sees excerpts of the ingested documents so it can
 //      ground what it extracts.

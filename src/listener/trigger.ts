@@ -10,10 +10,11 @@ import type { RateLimiter } from '../engine/rateLimit.js';
 import { buildTurnPrompt } from '../engine/prompts.js';
 import { runInChatSession } from '../engine/session.js';
 import { childLogger } from '../logger.js';
+import { getProfile } from '../profile.js';
 import type { Api } from '../telegram/client.js';
 import { isSkipDecision } from '../engine/skip.js';
 import { deliverReply } from '../telegram/deliver.js';
-import { isFromNathanDm } from './agentReplies.js';
+import { isFromOwnerDm } from './agentReplies.js';
 
 const log = childLogger('trigger');
 
@@ -80,7 +81,7 @@ function shouldRespond(update: Update, deps: TriggerDeps): boolean {
   if (deps.botId !== undefined && m.reply_to_message?.from?.id === deps.botId) return true;
   // @-mention or name.
   if (uname && lower.includes(`@${uname}`)) return true;
-  if (lower.includes('brokk')) return true;
+  if (lower.includes(getProfile().botName.toLowerCase())) return true;
   // Slash commands.
   const first = lower.split(/\s+/)[0] ?? '';
   if (first === '/ping' || first === '/start' || (uname && first === `/ping@${uname}`)) return true;
@@ -115,7 +116,7 @@ export function makeReactiveTrigger(deps: TriggerDeps) {
 
     const chatId = m.chat.id;
     const isDm = m.chat.type === 'private';
-    const fromNathanDm = isFromNathanDm(m, deps.cfg.telegramDmChatId);
+    const fromOwnerDm = isFromOwnerDm(m, deps.cfg.telegramDmChatId);
     log.info({ messageId: m.message_id, chatId, from: senderName(m) }, 'reactive trigger; invoking engine');
 
     const msgText = m.text ?? m.caption ?? '';
@@ -125,11 +126,11 @@ export function makeReactiveTrigger(deps: TriggerDeps) {
       { cfg: deps.cfg, repos: deps.repos, botUsername: deps.botUsername },
       {
         chatId,
-        prompt: buildTurnPrompt(senderName(m), msgText, m.message_id, isDm, attachments, fromNathanDm),
+        prompt: buildTurnPrompt(senderName(m), msgText, m.message_id, isDm, attachments, fromOwnerDm),
         model: deps.cfg.claudeModelHeavy, // Sonnet 5 for substantive replies
         enableGoogle: true, // Calendar/Gmail/Drive read, in group + DM
-        // herdr agent controls: Nathan's own DM only (chat id == his user id, sender too).
-        enableAgents: fromNathanDm,
+        // herdr agent controls: the owner's own DM only (chat id == their user id, sender too).
+        enableAgents: fromOwnerDm,
         wrap: (fn) => withTyping(deps.api, chatId, fn),
       },
     );

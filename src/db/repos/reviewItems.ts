@@ -16,7 +16,7 @@ export interface ReviewItemRow extends ReviewItemInput {
   ts: number;
 }
 
-/** Structured store for the "For Nathan — review queue". Not used yet: the capture path
+/** Structured store for the "For the owner — review queue". Not used yet: the capture path
  *  writes the queue straight into the Foreman's Log note (src/vault/writer.ts). */
 export class ReviewItemsRepo {
   constructor(private readonly db: DB) {}

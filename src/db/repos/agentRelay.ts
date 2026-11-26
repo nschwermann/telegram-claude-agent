@@ -43,7 +43,7 @@ export interface NewAgentMessage {
   label: string;
   cwd: string | null;
   text: string;
-  /** Sent while Nathan is mid-conversation with this pane — exempt from the global cap. */
+  /** Sent while the owner is mid-conversation with this pane — exempt from the global cap. */
   in_conversation?: boolean;
 }
 
@@ -58,7 +58,7 @@ export interface NewDelivery {
   tg_message_id?: number | null;
 }
 
-/** The herdr agent relay: agents texting Nathan (agent_messages) and text queued to be typed
+/** The herdr agent relay: agents texting the owner (agent_messages) and text queued to be typed
  *  into agent panes (agent_deliveries). Shared by three processes — the `brokk` agent CLI,
  *  the listener, and Brokk's `foundry-agents` skill — over the WAL'd SQLite file. */
 export class AgentRelayRepo {
@@ -97,7 +97,7 @@ export class AgentRelayRepo {
       .run(id);
   }
 
-  /** Questions agents are still waiting on Nathan for, oldest first. */
+  /** Questions agents are still waiting on the owner for, oldest first. */
   openAsks(limit = 50): AgentMessageRow[] {
     return this.db
       .prepare(
@@ -107,9 +107,9 @@ export class AgentRelayRepo {
       .all(limit) as AgentMessageRow[];
   }
 
-  /** When Nathan last sent this pane something (a swipe-reply or a tap), epoch s — or null.
+  /** When the owner last sent this pane something (a swipe-reply or a tap), epoch s — or null.
    *  Failed deliveries don't count: the agent never heard from him. */
-  lastNathanMessageAt(paneId: string): number | null {
+  lastOwnerMessageAt(paneId: string): number | null {
     const row = this.db
       .prepare(
         `SELECT MAX(created_at) AS t FROM agent_deliveries WHERE pane_id = ? AND status != 'failed'`,
@@ -119,7 +119,7 @@ export class AgentRelayRepo {
   }
 
   /** Unprompted agent texts since `sinceEpochS`, across all agents — the global cap's input.
-   *  Texts sent mid-conversation with Nathan don't count. */
+   *  Texts sent mid-conversation with the owner don't count. */
   countUnpromptedSince(sinceEpochS: number): number {
     return (
       this.db
@@ -131,10 +131,10 @@ export class AgentRelayRepo {
     ).n;
   }
 
-  /** This pane's texts that count toward its cap: those in the window AND since Nathan last
+  /** This pane's texts that count toward its cap: those in the window AND since the owner last
    *  messaged it. Every reply/tap from him resets the pane's count to 0. */
   countForPaneCap(paneId: string, sinceEpochS: number): number {
-    const reset = this.lastNathanMessageAt(paneId);
+    const reset = this.lastOwnerMessageAt(paneId);
     const from = reset !== null ? Math.max(sinceEpochS, reset) : sinceEpochS;
     return (
       this.db
@@ -213,7 +213,7 @@ export class AgentRelayRepo {
       .run(error, id);
   }
 
-  /** Flip the "told Nathan it's stuck at a prompt" flag; true only for the first caller. */
+  /** Flip the "told the owner it's stuck at a prompt" flag; true only for the first caller. */
   markBlockedNotified(id: number): boolean {
     const info = this.db
       .prepare(`UPDATE agent_deliveries SET blocked_notified = 1 WHERE id = ? AND blocked_notified = 0`)
