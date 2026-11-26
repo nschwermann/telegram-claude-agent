@@ -39,7 +39,7 @@ export function resolveTargetChat(ctx: Ctx, to?: string | boolean): number {
   if (toStr === 'group') {
     target = ctx.cfg.chatId;
   } else if (toStr === 'dm') {
-    if (ctx.cfg.dmChatId === undefined) throw new Error('no DM chat configured (TELEGRAM_DM_CHAT)');
+    if (ctx.cfg.dmChatId === undefined) throw new Error('no DM chat configured (TELEGRAM_DM_CHAT_ID)');
     target = ctx.cfg.dmChatId;
   } else if (toStr && Number.isFinite(Number(toStr))) {
     target = Number(toStr);

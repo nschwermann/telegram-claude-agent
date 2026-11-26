@@ -90,11 +90,9 @@ Still to do before capture goes live:
 
 - [ ] **First task:** Sprint 1 / Phase 1 — scaffold the TS project + tsconfig before any feature code.
       Phase 0 access items are Nathan's; unblock them in parallel (see `PROJECT_BRIEF.md`).
-- [ ] **DM chat env var name is inconsistent** (deferred 2026-07-16, not urgent). `.env` defines
-      `TELEGRAM_DM_CHAT_ID`, but `loadSkillConfig()` (`src/config.ts`) reads `TELEGRAM_DM_CHAT`.
-      Harmless in the live path — `runClaude`'s `buildEnv()` injects `TELEGRAM_DM_CHAT` into the
-      child, so the engine's `send-message --to dm` works. It only bites when the skill CLI is run
-      standalone against `.env` (`--to dm` → "no DM chat configured"). Pick one name and reconcile
-      `.env`, `.env.example`, `loadSkillConfig`, and `buildEnv` together.
+- [x] **DM chat env var name was inconsistent.** `.env` defines `TELEGRAM_DM_CHAT_ID`, but
+      `loadSkillConfig()` read only `TELEGRAM_DM_CHAT` (which `runClaude`'s `buildEnv()` injects
+      into the engine's child). The live path worked; the skill CLI run by hand against `.env`
+      failed `--to dm`. Fixed: `loadSkillConfig()` falls back to `TELEGRAM_DM_CHAT_ID`.
 
 _Add tasks under each sprint. Check them off here; surface only milestones/blockers to the brain._

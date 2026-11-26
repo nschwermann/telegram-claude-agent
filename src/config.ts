@@ -220,7 +220,9 @@ export function loadSkillConfig(): SkillConfig {
   const allowedChats = parseChatList(raw('TELEGRAM_ALLOWED_CHATS'), [parsed.data.chatId]);
   const target = raw('TELEGRAM_TARGET_CHAT');
   const targetChatId = target !== undefined ? Number(target) : parsed.data.chatId;
-  const dm = raw('TELEGRAM_DM_CHAT');
+  // The engine injects TELEGRAM_DM_CHAT into the skill child; fall back to the .env name so
+  // the CLI also works when run by hand against .env.
+  const dm = raw('TELEGRAM_DM_CHAT') ?? raw('TELEGRAM_DM_CHAT_ID');
   const dmChatId = dm !== undefined ? Number(dm) : undefined;
 
   return {
