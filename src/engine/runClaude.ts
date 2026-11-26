@@ -15,7 +15,8 @@ export interface RunClaudeOptions {
   /** Chat the skill's sends target this run (default: the primary FF group). Must be one
    *  of cfg.allowedChatIds. */
   targetChatId?: number;
-  /** Allow the google skill (Calendar/Gmail/Drive read) this run. DM-only for now. */
+  /** Allow the google skill (Calendar/Gmail/Drive read) this run. Reactive turns (group and
+   *  DM) and proactive responses opt in; the skill's guardrails limit what reaches the group. */
   enableGoogle?: boolean;
   /** Allow the agents skill (list/peek/tap Nathan's herdr agents). ONLY for turns from
    *  Nathan's own DM — it can type into panes that run with real permissions. */
@@ -70,8 +71,8 @@ function agentsCliPath(): string {
 
 export function buildArgs(cfg: AppConfig, opts: RunClaudeOptions): string[] {
   // Tight allowlist: the telegram skill + its CLI (always). In -p mode anything not allowed
-  // is denied. The google skill (Calendar/Gmail/Drive) is added ONLY for runs that opt in
-  // (currently DM-only) — group answering stays gated pending a guardrail review.
+  // is denied. The google skill (Calendar/Gmail/Drive) is added only for runs that opt in, and
+  // the agents skill only for turns from the owner's own DM.
   const allowedTools = ['Skill(foundry-telegram:telegram)', `Bash(${skillCliPath()}:*)`];
   if (opts.enableGoogle) {
     allowedTools.push('Skill(foundry-telegram:google)', `Bash(${googleCliPath()}:*)`);
@@ -136,7 +137,7 @@ function buildEnv(cfg: AppConfig, targetChatId?: number): NodeJS.ProcessEnv {
   env.LOG_LEVEL = cfg.logLevel;
   // GOOGLE_* (client id/secret/refresh token) are already inherited via process.env from
   // the listener's .env, so the google skill child can auth; it's only *usable* when the
-  // run opts into the google allowlist (DM-only for now).
+  // run opts into the google allowlist.
 
   return env;
 }
