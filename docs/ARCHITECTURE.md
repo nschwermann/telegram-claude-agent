@@ -104,8 +104,11 @@ Record each significant choice as it's made. Format:
   unallowed tools are denied, so the engine's surface is exactly the Telegram CLI + vault file tools),
   and equally reusable by Cowork (also Claude Code). The `get-new-messages` command reads the SQLite
   cache — it must never call `getUpdates` (only the listener does), preserving the single-consumer
-  invariant. Trade-off: the skill's `SKILL.md` and allowlist reference the CLI by its canonical
-  absolute path (single-machine local tooling); if the repo moves, update both.
+  invariant. Trade-off: the skill's `SKILL.md` and allowlist must name the CLI by the same
+  absolute path. The allowlist derives it from the listener's cwd; the `SKILL.md` sources say
+  `__REPO_DIR__`, and `pnpm build` renders `plugin/` into `dist/plugin/` with the checkout's path
+  (`src/scripts/renderPlugin.ts`), which is what `--plugin-dir` loads. Moving the repo needs a
+  rebuild, not an edit.
 
 _(Add new ADRs below as the build progresses. Summarize material ones back to the brain per the
 write-back rule in `CLAUDE.md`.)_

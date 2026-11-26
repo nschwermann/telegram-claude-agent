@@ -53,8 +53,10 @@ function skillCliPath(): string {
   return resolve(process.cwd(), 'bin/foundry-tg');
 }
 
+// dist/plugin is plugin/ with __REPO_DIR__ filled in by `pnpm build` (src/scripts/renderPlugin.ts),
+// so each SKILL.md names the same absolute CLI paths the allowlist below approves.
 function pluginDir(): string {
-  return resolve(process.cwd(), 'plugin');
+  return resolve(process.cwd(), 'dist/plugin');
 }
 
 function googleCliPath(): string {

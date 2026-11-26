@@ -1,7 +1,7 @@
 ---
 name: telegram
 description: Read recent Futures Foundry channel messages and send messages/animations to that channel, for the Foreman Brokk bot engine. Use when you need to fetch new Telegram messages from the cache, reply in the channel, download a shared file, or post a GIF. Internal bot tooling — only loaded for Foundry Bot engine runs.
-allowed-tools: Bash(~/Projects/foundry-bot/bin/foundry-tg:*)
+allowed-tools: Bash(__REPO_DIR__/bin/foundry-tg:*)
 ---
 
 # telegram (Foreman Brokk)
@@ -11,10 +11,11 @@ This skill exposes the Futures Foundry Telegram channel to the engine through a 
 listener owns the live connection; this CLI reads from the shared SQLite cache and makes
 one-shot send/download calls.
 
-The CLI lives at an absolute path (this is single-machine local tooling):
+The CLI lives at an absolute path, filled in when `pnpm build` renders this plugin
+(`__REPO_DIR__` is the checkout's directory):
 
 ```
-~/Projects/foundry-bot/bin/foundry-tg <command> [--flags]
+__REPO_DIR__/bin/foundry-tg <command> [--flags]
 ```
 
 The same path is also available in the `$FOUNDRY_TG` environment variable.
@@ -24,7 +25,7 @@ The same path is also available in the `$FOUNDRY_TG` environment variable.
 ### get-new-messages
 Read new messages from the cache. NEVER fetches from Telegram directly.
 ```
-~/Projects/foundry-bot/bin/foundry-tg get-new-messages --since 0 --limit 100
+__REPO_DIR__/bin/foundry-tg get-new-messages --since 0 --limit 100
 ```
 - `--since <update_id>` (default 0): return messages with update_id greater than this.
 - `--limit <n>` (default 100, max 100).
@@ -32,20 +33,20 @@ Read new messages from the cache. NEVER fetches from Telegram directly.
 - Messages with a file carry an `attachments: [{file_id, file_name, mime}]` array — read those with `read-file`.
 
 ### read-file
-Download a file shared in Telegram and extract its text (PDF, DOCX/DOC/RTF/ODT/HTML, and text files).
+Download a file shared in Telegram and extract its text (PDF, PPTX, DOCX/DOC/RTF/ODT/HTML, ZIP archives of those, and text files).
 ```
-~/Projects/foundry-bot/bin/foundry-tg read-file --file-id <file_id> --name "Brief.docx" --mime "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+__REPO_DIR__/bin/foundry-tg read-file --file-id <file_id> --name "Brief.docx" --mime "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 ```
 - `--file-id <id>` (required). Pass `--name` and `--mime` from the message's attachment metadata so the right extractor is used.
 - Output on success: `{ "ok": true, "name": "...", "mime": "...", "bytes": N, "text": "<extracted text>" }`.
-- On failure: `{ "ok": false, "reason": "oversize" | "not_found" | "extract_failed", ... }` (e.g. unsupported type like .pptx or images).
+- On failure: `{ "ok": false, "reason": "oversize" | "not_found" | "extract_failed", ... }` (e.g. an unsupported type such as an image or spreadsheet).
 
 ### send-message
 Send a message. By default it goes to the CURRENT chat (where the request came from). To send
 to a different allowlisted chat, pass `--to`.
 ```
-~/Projects/foundry-bot/bin/foundry-tg send-message --text "⚒️ Aye, I've logged it." --reply-to 1234
-~/Projects/foundry-bot/bin/foundry-tg send-message --to group --text "Good luck at the lunch, Alex!"
+__REPO_DIR__/bin/foundry-tg send-message --text "⚒️ Aye, I've logged it." --reply-to 1234
+__REPO_DIR__/bin/foundry-tg send-message --to group --text "Good luck at the lunch, Alex!"
 ```
 - `--text <string>` (required).
 - `--to group|dm|<chatId>` (optional): destination. Default = current chat. Use `--to group` to post in the Futures Foundry group (e.g. when Nathan asks you from his DM to say something there).
@@ -56,7 +57,7 @@ to a different allowlisted chat, pass `--to`.
 ### download-file
 Download a file shared in the channel (Telegram cloud limit is 20 MB).
 ```
-~/Projects/foundry-bot/bin/foundry-tg download-file --file-id <file_id>
+__REPO_DIR__/bin/foundry-tg download-file --file-id <file_id>
 ```
 - `--file-id <id>` (required).
 - `--dest <dir>` (optional).
@@ -66,7 +67,7 @@ Download a file shared in the channel (Telegram cloud limit is 20 MB).
 ### send-animation
 Send a GIF/animation (by https URL or Telegram file_id) to the channel.
 ```
-~/Projects/foundry-bot/bin/foundry-tg send-animation --animation "https://media.giphy.com/....gif" --caption "..."
+__REPO_DIR__/bin/foundry-tg send-animation --animation "https://media.giphy.com/....gif" --caption "..."
 ```
 - `--animation <url|file_id>` (required), `--caption <string>` (optional), `--reply-to <message_id>` (optional).
 - Output: `{ "ok": true, "message_id": N }`.

@@ -59,7 +59,8 @@ src/
   agent/      `brokk` CLI used by herdr agents
   skill/      engine-facing CLIs (telegram, google, agents)
   db/         schema migrations (forward-only) + repos
-plugin/       Claude Code plugin loaded per engine run (--plugin-dir): telegram, google, agents skills
+plugin/       Claude Code plugin sources (telegram, google, agents skills); `pnpm build` renders
+              them into dist/plugin with this checkout's absolute path, and each engine run loads that
 skills/       user-level skill for agents: brokk-text (symlinked into ~/.claude/skills)
 bin/          launchers pinned to the listener's Node
 ops/          launchd plist template + installer
@@ -75,7 +76,7 @@ to `.env` and fill it in.
 pnpm install
 pnpm db:init           # create/migrate data/foundry.sqlite
 pnpm google:auth       # optional: mint the read-only Google refresh token
-pnpm build
+pnpm build             # tsc, then render plugin/ -> dist/plugin (fills in __REPO_DIR__)
 pnpm test              # node:test via tsx
 ```
 

@@ -1,7 +1,7 @@
 ---
 name: google
 description: Read Nathan's Google Calendar, Gmail, and Drive (read-only) to answer FF-team questions and ingest shared docs. Use to check calendar invites/availability, find emails, or read a Drive doc/link. Internal bot tooling for Foundry Bot engine runs.
-allowed-tools: Bash(~/Projects/foundry-bot/bin/foundry-google:*)
+allowed-tools: Bash(__REPO_DIR__/bin/foundry-google:*)
 ---
 
 # google (Calendar / Gmail / Drive — read-only)
@@ -12,7 +12,7 @@ when replying in the GROUP you may only surface the specific Futures Foundry fac
 never leak Nathan's other calendar events, personal email, or unrelated docs. In Nathan's DM
 you may surface anything.
 
-CLI: `~/Projects/foundry-bot/bin/foundry-google <command>`
+CLI: `__REPO_DIR__/bin/foundry-google <command>`
 (also in `$FOUNDRY_GOOGLE`).
 
 ## Commands
@@ -31,9 +31,9 @@ Search Gmail (standard query syntax, e.g. `from:alex newer_than:7d`). Output:
 Resolve a Drive link to `{ok,id,name,mimeType,size}`.
 
 ### drive-read --id <fileId>
-Read a doc's text. Google Docs → text, Sheets → CSV, text/* → raw, and **PDF / DOCX/DOC/RTF/ODT**
+Read a doc's text. Google Docs → text, Sheets → CSV, text/* → raw, and **PDF / PPTX / DOCX/DOC/RTF/ODT**
 are downloaded and extracted. Output: `{ok:true,name,mimeType,text}` or
-`{ok:false,reason,...}` (e.g. `extract_failed` for unsupported types like .pptx or images).
+`{ok:false,reason,...}` (e.g. `extract_failed` for unsupported types such as images).
 
 ## Guardrails
 - Answer only what was asked; don't enumerate unrelated events/emails/files, especially in the group.

@@ -1,7 +1,7 @@
 ---
 name: agents
 description: See and message Nathan's Claude coding agents running in herdr panes on his Mac — list what's running, peek at what one is doing, tap one (type a message from Nathan into its pane), and show what's waiting on him. Use in Nathan's private DM when he asks about his agents ("what's running?", "what's the invoices agent doing?", "tell acme to ship it", "what's waiting on me?"). Internal Foundry Bot tooling; DM-only.
-allowed-tools: Bash(~/Projects/foundry-bot/bin/foundry-agents:*)
+allowed-tools: Bash(__REPO_DIR__/bin/foundry-agents:*)
 ---
 
 # agents (Nathan's herdr coding agents)
@@ -13,7 +13,7 @@ those go straight to the agent — they never reach you. This skill is the other
 Nathan asking *you* about his agents.
 
 ```
-~/Projects/foundry-bot/bin/foundry-agents <command> [--flags]
+__REPO_DIR__/bin/foundry-agents <command> [--flags]
 ```
 (also `$FOUNDRY_AGENTS`). Each command prints one JSON line. The short names below are
 shorthand: **always invoke it by that full path**, since `foundry-agents` is not on PATH.
