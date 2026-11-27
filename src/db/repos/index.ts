@@ -7,7 +7,6 @@ import { GroupDraftsRepo } from './groupDrafts.js';
 import { MessagesRepo } from './messages.js';
 import { NotesWrittenRepo } from './notesWritten.js';
 import { PostsRepo } from './posts.js';
-import { ReviewItemsRepo } from './reviewItems.js';
 
 export interface Repos {
   agentRelay: AgentRelayRepo;
@@ -16,7 +15,6 @@ export interface Repos {
   documents: DocumentsRepo;
   posts: PostsRepo;
   notesWritten: NotesWrittenRepo;
-  reviewItems: ReviewItemsRepo;
   chatSessions: ChatSessionsRepo;
   groupDrafts: GroupDraftsRepo;
 }
@@ -29,7 +27,6 @@ export function makeRepos(db: DB): Repos {
     documents: new DocumentsRepo(db),
     posts: new PostsRepo(db),
     notesWritten: new NotesWrittenRepo(db),
-    reviewItems: new ReviewItemsRepo(db),
     chatSessions: new ChatSessionsRepo(db),
     groupDrafts: new GroupDraftsRepo(db),
   };
@@ -44,5 +41,4 @@ export {
   MessagesRepo,
   NotesWrittenRepo,
   PostsRepo,
-  ReviewItemsRepo,
 };

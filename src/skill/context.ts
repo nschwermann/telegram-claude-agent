@@ -17,7 +17,7 @@ export interface Ctx {
   api: Api;
 }
 
-export type Flags = Record<string, string | boolean>;
+export type { Flags } from './args.js';
 
 const log = childLogger('skill');
 

@@ -37,12 +37,4 @@ export class DocumentsRepo {
       .prepare('UPDATE documents SET summary_path = ? WHERE file_id = ?')
       .run(summaryPath, fileId);
   }
-
-  getByFileId(fileId: string): DocumentRow | undefined {
-    return this.db
-      .prepare(
-        'SELECT file_id, file_name, mime, sha, local_path, summary_path, bytes FROM documents WHERE file_id = ?',
-      )
-      .get(fileId) as DocumentRow | undefined;
-  }
 }

@@ -71,33 +71,8 @@ export class MessagesRepo {
       .all() as UnhandledRow[];
   }
 
-  getSince(sinceUpdateId: number, limit = 100): MessageView[] {
-    return this.db
-      .prepare(
-        `SELECT update_id, message_id, chat_id, from_user, from_id, ts, text, reply_to, entities
-           FROM messages
-          WHERE update_id > ?
-          ORDER BY update_id ASC
-          LIMIT ?`,
-      )
-      .all(sinceUpdateId, limit) as MessageView[];
-  }
-
-  /** Like getSince but includes `raw`, so the engine surface can pull out attachment
-   *  (document/photo) metadata. */
-  getSinceWithRaw(sinceUpdateId: number, limit = 100): MessageWithRaw[] {
-    return this.db
-      .prepare(
-        `SELECT update_id, message_id, chat_id, from_user, from_id, ts, text, reply_to, entities, raw
-           FROM messages
-          WHERE update_id > ?
-          ORDER BY update_id ASC
-          LIMIT ?`,
-      )
-      .all(sinceUpdateId, limit) as MessageWithRaw[];
-  }
-
-  /** getSinceWithRaw, limited to the given chats (a run only sees the chats it may). */
+  /** Messages after `sinceUpdateId` in the given chats, with `raw` so the caller can pull out
+   *  attachment (document/photo) metadata. A run only sees the chats it may. */
   getSinceWithRawInChats(sinceUpdateId: number, chatIds: number[], limit = 100): MessageWithRaw[] {
     if (chatIds.length === 0) return [];
     const marks = chatIds.map(() => '?').join(', ');
@@ -123,29 +98,6 @@ export class MessagesRepo {
       )
       .get(dmChatId, dmChatId, messageId) as { text: string; raw: string | null } | undefined;
     return row && !isForwarded(row.raw) ? row.text : undefined;
-  }
-
-  /** Recent incoming messages for one chat (for conversation history), oldest→newest. */
-  getRecentByChat(chatId: number, limit = 12): MessageView[] {
-    const rows = this.db
-      .prepare(
-        `SELECT update_id, message_id, chat_id, from_user, from_id, ts, text, reply_to, entities
-           FROM messages WHERE chat_id = ? ORDER BY update_id DESC LIMIT ?`,
-      )
-      .all(chatId, limit) as MessageView[];
-    return rows.reverse();
-  }
-
-  maxUpdateId(): number {
-    const row = this.db.prepare('SELECT MAX(update_id) AS m FROM messages').get() as {
-      m: number | null;
-    };
-    return row.m ?? 0;
-  }
-
-  count(): number {
-    const row = this.db.prepare('SELECT COUNT(*) AS c FROM messages').get() as { c: number };
-    return row.c;
   }
 }
 

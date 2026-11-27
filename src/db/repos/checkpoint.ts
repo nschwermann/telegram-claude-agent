@@ -26,8 +26,4 @@ export class CheckpointRepo {
   setLastRunAt(tsMs: number): void {
     this.db.prepare('UPDATE checkpoint SET last_run_at = ? WHERE id = 1').run(tsMs);
   }
-
-  setLastDigestAt(tsMs: number): void {
-    this.db.prepare('UPDATE checkpoint SET last_digest_at = ? WHERE id = 1').run(tsMs);
-  }
 }

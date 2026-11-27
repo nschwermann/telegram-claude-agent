@@ -12,12 +12,14 @@ import { deliverReply } from './deliver.js';
 
 const CHAT = -1001234567;
 
-function tmpRepos(): { repos: Repos; cleanup: () => void } {
+function tmpRepos(): { repos: Repos; lastText: (chatId: number) => string | null | undefined; cleanup: () => void } {
   const dir = mkdtempSync(join(tmpdir(), 'foundry-deliver-'));
   const db = openDb(join(dir, 'test.sqlite'));
   migrate(db);
   return {
     repos: makeRepos(db),
+    lastText: (chatId) =>
+      (db.prepare('SELECT text FROM posts WHERE chat_id = ? ORDER BY post_id DESC LIMIT 1').get(chatId) as { text: string | null } | undefined)?.text,
     cleanup: () => {
       db.close();
       rmSync(dir, { recursive: true, force: true });
@@ -41,7 +43,7 @@ function fakeApi(onSend?: () => void) {
 const cfg = (muteSends: boolean): AppConfig => ({ muteSends }) as AppConfig;
 
 test('deliverReply sends the text, threads the reply, and writes the audit row', async () => {
-  const { repos, cleanup } = tmpRepos();
+  const { repos, lastText, cleanup } = tmpRepos();
   const { api, sends } = fakeApi();
   try {
     const before = repos.posts.countByChat(CHAT);
@@ -55,7 +57,7 @@ test('deliverReply sends the text, threads the reply, and writes the audit row',
     assert.deepEqual(sends, [{ chatId: CHAT, text: 'the report', replyTo: 142 }]);
     // The audit row is what makes the next turn's `sent` detection work.
     assert.equal(repos.posts.countByChat(CHAT), before + 1);
-    assert.equal(repos.posts.getRecentByChat(CHAT, 1)[0]?.text, 'the report');
+    assert.equal(lastText(CHAT), 'the report');
   } finally {
     cleanup();
   }

@@ -13,6 +13,7 @@
 // matches several agents returns {ok:false, ambiguous:[...]} — ask the owner which one.
 // stdout = one JSON line.
 import { loadSkillConfig } from '../config.js';
+import { emit, parseFlags } from './args.js';
 import { openDb } from '../db/index.js';
 import { migrate } from '../db/migrate.js';
 import { AgentRelayRepo } from '../db/repos/agentRelay.js';
@@ -22,27 +23,6 @@ import { ownersWordsRefusal } from '../herdr/ownerWords.js';
 import { agentLabel, attemptDelivery, formatTapForPane, matchAgents } from '../herdr/relay.js';
 import { MessagesRepo } from '../db/repos/messages.js';
 import { getProfile, poss } from '../profile.js';
-
-type Flags = Record<string, string | boolean>;
-
-function parseFlags(argv: string[]): Flags {
-  const flags: Flags = {};
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (!a?.startsWith('--')) continue;
-    const next = argv[i + 1];
-    if (next === undefined || next.startsWith('--')) flags[a.slice(2)] = true;
-    else {
-      flags[a.slice(2)] = next;
-      i++;
-    }
-  }
-  return flags;
-}
-
-function emit(v: unknown): void {
-  process.stdout.write(`${JSON.stringify(v)}\n`);
-}
 
 function summarize(a: HerdrAgent, dir: HerdrDirectory) {
   return { agent: agentLabel(a, dir), pane: a.paneId, status: a.status, kind: a.agent, cwd: a.cwd };

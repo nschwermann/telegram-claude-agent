@@ -18,8 +18,6 @@ export interface VaultLayout {
   inboxDir: string;
   /** The bot's daily activity log; one `YYYY-MM-DD.md` per day (vault-relative). */
   logDir: string;
-  /** Task notes folder (vault-relative), used by writeTaskNote. */
-  tasksDir: string;
   /** The note a curator registers follow-ups in. Named in Inbox entries; never written here. */
   followupsNote: string;
 }
@@ -69,7 +67,6 @@ export function loadProfile(env: Env = process.env): Profile {
       shareFlag: pick(env, 'VAULT_SHARE_FLAG', 'team_share'),
       inboxDir: pick(env, 'VAULT_INBOX_DIR', `${botDir}/Inbox`),
       logDir: pick(env, 'VAULT_LOG_DIR', `${botDir}/Foreman's Log`),
-      tasksDir: pick(env, 'VAULT_TASKS_DIR', 'Tasks'),
       followupsNote: pick(env, 'VAULT_FOLLOWUPS_NOTE', 'Follow-ups.md'),
     },
   };

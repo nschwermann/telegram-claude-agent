@@ -21,31 +21,10 @@ import { calAgenda, calFind, groupCalendarIds, runScope } from '../google/calend
 import { driveIdFrom, groupRefusal } from '../google/groupScope.js';
 import { markTainted } from '../engine/runState.js';
 import { childLogger } from '../logger.js';
+import { emit, parseFlags, type Flags } from './args.js';
 
 const log = childLogger('gskill');
 
-type Flags = Record<string, string | boolean>;
-
-function parseFlags(argv: string[]): Flags {
-  const flags: Flags = {};
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (arg === undefined || !arg.startsWith('--')) continue;
-    const key = arg.slice(2);
-    const next = argv[i + 1];
-    if (next === undefined || next.startsWith('--')) {
-      flags[key] = true;
-    } else {
-      flags[key] = next;
-      i++;
-    }
-  }
-  return flags;
-}
-
-function emit(value: unknown): void {
-  process.stdout.write(`${JSON.stringify(value)}\n`);
-}
 function errMsg(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }

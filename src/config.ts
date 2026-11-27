@@ -75,15 +75,9 @@ const appSchema = z.object({
   mute: z.boolean(),
   muteSends: z.boolean(),
   captureEnabled: z.boolean(),
-  personalityLevel: z.coerce.number().int().min(0).max(3).default(2),
 
-  // --- Thresholds / caps (Sprint 4; present so the schema is stable) ---
-  confidenceThreshold: z.coerce.number().min(0).max(1).default(0.7),
+  // --- Caps ---
   postsPerDayCap: z.coerce.number().int().positive().default(8),
-
-  // --- GIFs (Sprint 4) ---
-  giphyApiKey: z.string().min(1).optional(),
-  tenorApiKey: z.string().min(1).optional(),
 
   // --- Storage / logging ---
   dbPath: z.string().default('./data/foundry.sqlite'),
@@ -126,11 +120,7 @@ export function loadConfig(): AppConfig {
     mute: boolEnv('MUTE', false),
     muteSends: boolEnv('MUTE_SENDS', false),
     captureEnabled: boolEnv('CAPTURE_ENABLED', false),
-    personalityLevel: raw('PERSONALITY_LEVEL'),
-    confidenceThreshold: raw('CONFIDENCE_THRESHOLD'),
     postsPerDayCap: raw('POSTS_PER_DAY_CAP'),
-    giphyApiKey: raw('GIPHY_API_KEY'),
-    tenorApiKey: raw('TENOR_API_KEY'),
     dbPath: raw('FOUNDRY_DB_PATH'),
     downloadDir: raw('DOWNLOAD_DIR'),
     logLevel: raw('LOG_LEVEL'),

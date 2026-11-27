@@ -238,7 +238,6 @@ The bot's @-handle isn't configured: it comes from Telegram (`getMe`) at startup
 | `VAULT_INBOX_DIR` | | `<VAULT_TEAM_DIR>/Foundry Bot/Inbox` | Where capture stages findings |
 | `VAULT_LOG_DIR` | | `<VAULT_TEAM_DIR>/Foundry Bot/Foreman's Log` | The bot's daily log (its basename is the note title) |
 | `VAULT_FOLLOWUPS_NOTE` | | `Follow-ups.md` | Named in follow-up entries for the curator |
-| `VAULT_TASKS_DIR` | | `Tasks` | Task-note folder for `writeTaskNote` (not used by the capture path today) |
 
 **Claude engine**
 
@@ -264,15 +263,13 @@ The bot's @-handle isn't configured: it comes from Telegram (`getMe`) at startup
 | `POSTS_PER_DAY_CAP` | `8` | Cap on unprompted posts |
 | `POLL_TIMEOUT_S` | `50` | `getUpdates` long-poll timeout |
 | `DEBOUNCE_IDLE_MS` / `DEBOUNCE_MAX_WAIT_MS` / `DEBOUNCE_MSG_CAP` | `60000` / `600000` / `20` | Burst boundaries: quiet gap, max wait, max messages |
-| `PERSONALITY_LEVEL`, `CONFIDENCE_THRESHOLD` | `2`, `0.7` | Reserved for the planned autonomous-posting layer; not read yet |
 
-**Google, GIFs, storage, logging**
+**Google, storage, logging**
 
 | Key | Default | Meaning |
 |---|---|---|
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REFRESH_TOKEN` | unset | Read-only Google access (`pnpm google:auth` mints the token) |
 | `GROUP_CALENDAR_IDS` | unset | Comma-separated calendar ids (`primary` = your primary calendar) whose event details a group run may see. Every other calendar gives the group busy blocks only |
-| `GIPHY_API_KEY` / `TENOR_API_KEY` | unset | Reserved for GIF search (not built; `send-animation` takes a URL) |
 | `FOUNDRY_DB_PATH` | `./data/foundry.sqlite` | SQLite state |
 | `DOWNLOAD_DIR` | `./data/downloads` | Downloaded Telegram/Drive files |
 | `LOG_LEVEL` | `info` | pino level |

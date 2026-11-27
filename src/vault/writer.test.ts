@@ -6,13 +6,11 @@ import { test } from 'node:test';
 import { getProfile } from '../profile.js';
 import {
   appendActivity,
-  appendBlock,
   appendToSection,
   ensureFile,
   foremanLogPath,
   reviewQueueHeading,
   slugify,
-  writeTaskNote,
 } from './writer.js';
 
 function tmpVault(): string {
@@ -79,57 +77,6 @@ test('appendToSection appends the section at EOF when heading is missing', () =>
     assert.ok(c.includes('## Activity'));
     assert.ok(c.includes('- entry'));
     assert.ok(c.includes('some body'));
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('appendBlock only appends to EOF and preserves the file', () => {
-  const root = tmpVault();
-  try {
-    const p = join(root, 'canonical.md');
-    writeFileSync(p, '# Project\n\nHuman-authored content.');
-    appendBlock(p, '> [!decision] Captured 2026-06-30\n> We chose X.');
-    const c = readFileSync(p, 'utf8');
-    assert.ok(c.startsWith('# Project'));
-    assert.ok(c.includes('Human-authored content.'));
-    assert.ok(c.includes('[!decision]'));
-    assert.ok(c.indexOf('Human-authored content.') < c.indexOf('[!decision]'));
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('appendBlock creates the file with a header when missing', () => {
-  const root = tmpVault();
-  try {
-    const p = join(root, 'new.md');
-    appendBlock(p, 'body block', '# New Note');
-    const c = readFileSync(p, 'utf8');
-    assert.ok(c.includes('# New Note'));
-    assert.ok(c.includes('body block'));
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('writeTaskNote creates a task note and does not overwrite an existing one', () => {
-  const root = tmpVault();
-  try {
-    const first = writeTaskNote(root, 'Follow up with Alex on API deck', 'From channel.', {
-      dateStr: '2026-06-30',
-    });
-    assert.equal(first.created, true);
-    const c = readFileSync(first.path, 'utf8');
-    assert.ok(c.includes('tags: [task]'));
-    assert.ok(c.includes('# Follow up with Alex on API deck'));
-
-    const second = writeTaskNote(root, 'Follow up with Alex on API deck', 'Different body.', {
-      dateStr: '2026-07-01',
-    });
-    assert.equal(second.created, false);
-    assert.equal(second.path, first.path);
-    assert.ok(readFileSync(second.path, 'utf8').includes('From channel.'), 'original body kept');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

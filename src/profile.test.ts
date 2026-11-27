@@ -16,7 +16,6 @@ test('loadProfile: generic defaults when nothing is configured', () => {
     shareFlag: 'team_share',
     inboxDir: 'Team/Foundry Bot/Inbox',
     logDir: "Team/Foundry Bot/Foreman's Log",
-    tasksDir: 'Tasks',
     followupsNote: 'Follow-ups.md',
   });
 });

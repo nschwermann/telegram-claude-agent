@@ -1,6 +1,6 @@
 // Vault writers for the capture path. Follows vault conventions: YAML frontmatter,
 // callouts, [[wikilinks]]. The cardinal rule (CLAUDE.md): NEVER overwrite human edits —
-// only append-or-create. Section inserts only ever ADD lines; task notes are create-only.
+// only append-or-create. Section inserts only ever ADD lines; Inbox entries are create-only.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { getProfile, type Profile } from '../profile.js';
@@ -76,20 +76,6 @@ export function appendToSection(absPath: string, heading: string, entry: string)
   writeFileSync(absPath, rebuilt);
 }
 
-/** Strictly append a block to EOF. Use for human-authored notes (e.g. appending a captured
- *  decision to a canonical project note) — never edits existing content. Creates the file
- *  with an optional header if missing. */
-export function appendBlock(absPath: string, block: string, headerIfNew?: string): void {
-  if (!existsSync(absPath)) {
-    mkdirSync(dirname(absPath), { recursive: true });
-    writeFileSync(absPath, `${headerIfNew ? `${headerIfNew}\n\n` : ''}${block}\n`);
-    return;
-  }
-  const content = readFileSync(absPath, 'utf8');
-  const sep = content.endsWith('\n') ? '' : '\n';
-  appendFileSync(absPath, `${sep}\n${block}\n`);
-}
-
 // --- Foreman's Log helpers -------------------------------------------------------------
 
 export function appendActivity(vaultRoot: string, dateStr: string, entry: string): string {
@@ -108,15 +94,7 @@ export function appendReviewItem(vaultRoot: string, dateStr: string, entry: stri
   return path;
 }
 
-export function appendDigest(vaultRoot: string, dateStr: string, entry: string): string {
-  const profile = getProfile();
-  const path = foremanLogPath(vaultRoot, dateStr, profile);
-  ensureFile(path, foremanLogTemplate(dateStr, profile));
-  appendToSection(path, 'Digest', entry);
-  return path;
-}
-
-// --- Task notes ------------------------------------------------------------------------
+// --- Filenames ---------------------------------------------------------------------------
 
 export function slugify(title: string): string {
   return title
@@ -125,37 +103,6 @@ export function slugify(title: string): string {
     .trim()
     .replace(/\s+/g, '-')
     .slice(0, 80);
-}
-
-export interface TaskNoteResult {
-  path: string;
-  created: boolean;
-}
-
-/** Create a task note in the vault's tasks folder (VAULT_TASKS_DIR, default Tasks/). Create-only: if a note with the same
- *  slug exists, it is left untouched (returns created:false). */
-export function writeTaskNote(
-  vaultRoot: string,
-  title: string,
-  body: string,
-  opts: { project?: string; dateStr: string },
-): TaskNoteResult {
-  const path = join(vaultRoot, getProfile().vault.tasksDir, `${slugify(title)}.md`);
-  const content = [
-    '---',
-    'tags: [task]',
-    `project: ${opts.project ?? 'Foundry Bot'}`,
-    `created: ${opts.dateStr}`,
-    'source: foundry-bot',
-    '---',
-    '',
-    `# ${title}`,
-    '',
-    body,
-    '',
-  ].join('\n');
-  const created = ensureFile(path, content);
-  return { path, created };
 }
 
 // --- Inbox (the bot stages structured findings for a curator agent) ----------------------

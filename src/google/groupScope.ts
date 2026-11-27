@@ -8,8 +8,7 @@
 // - Calendar commands are allowed; src/google/calendar.ts limits what they return.
 import type { DB } from '../db/index.js';
 import { runScope } from './calendar.js';
-
-type Flags = Record<string, string | boolean>;
+import type { Flags } from '../skill/args.js';
 
 const GROUP_COMMANDS = new Set(['cal-agenda', 'cal-find', 'drive-resolve', 'drive-read']);
 const DRIVE_COMMANDS = new Set(['drive-resolve', 'drive-read']);

@@ -6,10 +6,10 @@
 // can ask the bot about the calendar, so the owner's other calendars stay out of the output
 // rather than relying on the prompt to keep them out of the reply.
 import type { calendarClient } from './auth.js';
+import type { Flags } from '../skill/args.js';
 
 export type CalendarApi = Awaited<ReturnType<typeof calendarClient>>;
 export type RunScope = 'dm' | 'group';
-type Flags = Record<string, string | boolean>;
 
 export const GROUP_CALENDAR_NOTE =
   'group run: only calendars in GROUP_CALENDAR_IDS show event details; the rest show busy blocks only';

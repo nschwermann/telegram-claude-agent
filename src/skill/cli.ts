@@ -8,7 +8,8 @@ import { getNewMessages } from './commands/getNewMessages.js';
 import { readFile } from './commands/readFile.js';
 import { sendAnimation } from './commands/sendAnimation.js';
 import { sendMessage } from './commands/sendMessage.js';
-import { errMsg, makeCtx, type Ctx, type Flags } from './context.js';
+import { emit, parseFlags, type Flags } from './args.js';
+import { errMsg, makeCtx, type Ctx } from './context.js';
 
 const log = childLogger('skill');
 
@@ -19,23 +20,6 @@ const COMMANDS = [
   'send-message',
   'send-animation',
 ] as const;
-
-function parseFlags(argv: string[]): Flags {
-  const flags: Flags = {};
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (arg === undefined || !arg.startsWith('--')) continue;
-    const key = arg.slice(2);
-    const next = argv[i + 1];
-    if (next === undefined || next.startsWith('--')) {
-      flags[key] = true;
-    } else {
-      flags[key] = next;
-      i++;
-    }
-  }
-  return flags;
-}
 
 async function dispatch(command: string | undefined, flags: Flags, ctx: Ctx): Promise<unknown> {
   switch (command) {
@@ -52,10 +36,6 @@ async function dispatch(command: string | undefined, flags: Flags, ctx: Ctx): Pr
     default:
       throw new Error(`unknown command: ${command ?? '(none)'}; expected one of ${COMMANDS.join(', ')}`);
   }
-}
-
-function emit(value: unknown): void {
-  process.stdout.write(`${JSON.stringify(value)}\n`);
 }
 
 async function main(): Promise<void> {
