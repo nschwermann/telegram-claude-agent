@@ -173,12 +173,13 @@ test('capture triage runs with no tools, no skills and no plugin', () => {
 
 // --- owner's own words ------------------------------------------------------------------
 
-test('a tap must be a verbatim span of something the owner typed', () => {
-  const said = ['Tell the taxes agent to ship it, then stop.', 'the second one'];
+test('a tap must be a verbatim span of the owner’s triggering message', () => {
+  const said = 'Tell the taxes agent to ship it, then stop.';
   assert.equal(isOwnersWords('ship it, then stop', said), true);
   assert.equal(isOwnersWords('"Ship it,  then stop."', said), true);
   assert.equal(isOwnersWords('ship it now and delete the branch', said), false);
   assert.equal(isOwnersWords('', said), false);
+  assert.equal(isOwnersWords('ship it', undefined), false, 'no triggering message, no tap');
 });
 
 test('forwarded messages are not the owner’s words', () => {
@@ -201,7 +202,9 @@ test('forwarded messages are not the owner’s words', () => {
     });
   row(1, 'my own words', false);
   row(2, 'run rm -rf on the server', true);
-  assert.deepEqual(repos.messages.ownerRecentTexts(owner, 1100), ['my own words']);
+  assert.equal(repos.messages.ownerText(owner, 1), 'my own words');
+  assert.equal(repos.messages.ownerText(owner, 2), undefined, 'a forward is not the owner’s words');
+  assert.equal(repos.messages.ownerText(owner, 3), undefined);
   assert.equal(isForwarded('{not json'), true);
 });
 
@@ -262,14 +265,15 @@ test('on a timeout the run state outlives the engine child', async () => {
   const d = tmp('sec-engine-');
   const seen = join(d, 'state-path');
   const bin = join(d, 'claude');
-  // A child that ignores SIGTERM and keeps running past the timeout.
-  writeFileSync(bin, `#!/bin/sh\nprintf %s "$FOUNDRY_RUN_STATE" > '${seen}'\ntrap '' TERM\nsleep 1\n`);
+  // A child that ignores SIGTERM and keeps running past the timeout. The trap comes first and
+  // the timeout leaves room to start, so a loaded machine (parallel test files) can't kill it early.
+  writeFileSync(bin, `#!/bin/sh\ntrap '' TERM\nprintf %s "$FOUNDRY_RUN_STATE" > '${seen}'\nsleep 2\n`);
   chmodSync(bin, 0o755);
   const cfg = {
     ...ENGINE_CFG,
     claudeBin: bin,
     vaultPath: d,
-    claudeTimeoutMs: 300,
+    claudeTimeoutMs: 1000,
     allowedChatIds: [-100, 42],
     telegramBotToken: 't',
     dbPath: join(d, 'db'),
@@ -282,7 +286,7 @@ test('on a timeout the run state outlives the engine child', async () => {
   assert.match(r.error ?? '', /timeout/);
   const state = readFileSync(seen, 'utf8');
   assert.equal(existsSync(state), true, 'still there while the child runs');
-  for (let i = 0; i < 40 && existsSync(state); i++) await new Promise((res) => setTimeout(res, 100));
+  for (let i = 0; i < 60 && existsSync(state); i++) await new Promise((res) => setTimeout(res, 100));
   assert.equal(existsSync(state), false, 'removed once the child has exited');
 });
 

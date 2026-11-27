@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { isForwarded } from '../../db/repos/messages.js';
+import { markTainted } from '../../engine/runState.js';
 import type { Ctx, Flags } from '../context.js';
 
 const schema = z.object({
@@ -36,7 +38,8 @@ function attachmentsFromRaw(raw: string | null): Attachment[] {
  *  attachments (use read-file --file-id to read them).
  *
  *  Scoped to the chat this run answers: a group run never sees the owner's DM. A DM run may
- *  look at the group with `--chat group` (the owner is in it). */
+ *  look at the group with `--chat group` (the owner is in it). For a DM run, group messages and
+ *  forwards are other people's text: reading them taints the run (engine/runState.ts). */
 export async function getNewMessages(flags: Flags, ctx: Ctx) {
   const { since, limit, chat } = schema.parse({ since: flags.since, limit: flags.limit, chat: flags.chat });
   const run = ctx.cfg.targetChatId;
@@ -46,7 +49,9 @@ export async function getNewMessages(flags: Flags, ctx: Ctx) {
   }
   const chatId = chat === 'group' ? ctx.cfg.chatId : run;
 
+  if (isDmRun && chat === 'group') markTainted('group-messages');
   const rows = ctx.repos.messages.getSinceWithRawInChats(since, [chatId], limit);
+  if (isDmRun && rows.some((m) => isForwarded(m.raw))) markTainted('forward');
   const messages = rows.map((m) => {
     const attachments = attachmentsFromRaw(m.raw);
     return {

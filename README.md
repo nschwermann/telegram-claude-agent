@@ -294,17 +294,21 @@ talk to it. What stops a message, a shared file or an email from turning that in
 | A group member reads your calendar | Group runs get event titles and attendees only from `GROUP_CALENDAR_IDS`; other calendars give merged busy blocks, and `cal-find` doesn't search them |
 | A group member reads any Drive file you can open | Group runs open only a Drive file whose link or id was posted in the group |
 | The DM leaks into the group or the vault Inbox | `get-new-messages` is scoped to the run's chat; capture reads the group only |
-| Injected text (email, Drive doc, file, agent screen) steers a DM run | That run is marked tainted and can't post to the group; you confirm in a fresh message. If the run's state is missing (e.g. after a timeout), it counts as tainted |
+| Injected text (email, Drive doc, file, forward, group messages read from the DM, agent screen, list or questions) steers a DM run | The run is marked tainted, and so is its chat session, since the next turn resumes it with that text in context; a fresh session (24 h expiry) starts clean. A missing run state (e.g. after a timeout) counts as tainted |
+| A tainted DM run posts to the group | `send-message --to group` stores the exact text and the CLI itself shows it to you; code posts that text only if your next DM message is an explicit "yes" within 15 minutes. Anything else discards it (`src/listener/groupDrafts.ts`) |
 | A tainted run leaks data in a URL Telegram fetches | Its sends have link previews off, and `send-animation` takes only a file_id |
 | A retried send posts twice | Sends retry only a refused connection or a 429, never once Telegram may have the message |
-| The engine taps an agent with words you didn't say | `tap` refuses text that isn't a verbatim span of a message you typed in the DM in the last 30 minutes; forwards don't count |
+| The engine taps an agent with words you didn't say | `tap` takes words only from the DM message that started the run (not a forward): a whole-word span, not negated earlier in its sentence, and a single word only when it is your whole message. One tap per message, and none in a turn that has read outside content (`src/herdr/ownerWords.ts`) |
 | The host's Claude settings widen the engine | `--setting-sources ""` and a fixed `--tools` list |
 | A shared file writes or reads outside its temp dir | Drive names never become paths; zips with symlinks, `..` entries, >2000 entries or >200 MB unpacked are refused; nested zips aren't opened |
 | A download lands anywhere | `download-file --dest` must be a subfolder of `DOWNLOAD_DIR` |
 | Local data is readable by other users | DB, download and log directories are owner-only |
 
 Residual risk: a DM run that has read outside content can still *answer you* with whatever that
-content says, and calendar invites (event titles) are not treated as outside content.
+content says, and calendar invites (event titles) are not treated as outside content. A tap in a
+session that read outside content on an *earlier* turn is allowed (it is bound to your fresh
+message's words), but that content is still in context and could steer which agent the engine
+picks.
 
 ## Docs
 

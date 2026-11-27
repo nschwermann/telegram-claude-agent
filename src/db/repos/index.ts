@@ -3,6 +3,7 @@ import { AgentRelayRepo } from './agentRelay.js';
 import { ChatSessionsRepo } from './chatSessions.js';
 import { CheckpointRepo } from './checkpoint.js';
 import { DocumentsRepo } from './documents.js';
+import { GroupDraftsRepo } from './groupDrafts.js';
 import { MessagesRepo } from './messages.js';
 import { NotesWrittenRepo } from './notesWritten.js';
 import { PostsRepo } from './posts.js';
@@ -17,6 +18,7 @@ export interface Repos {
   notesWritten: NotesWrittenRepo;
   reviewItems: ReviewItemsRepo;
   chatSessions: ChatSessionsRepo;
+  groupDrafts: GroupDraftsRepo;
 }
 
 export function makeRepos(db: DB): Repos {
@@ -29,6 +31,7 @@ export function makeRepos(db: DB): Repos {
     notesWritten: new NotesWrittenRepo(db),
     reviewItems: new ReviewItemsRepo(db),
     chatSessions: new ChatSessionsRepo(db),
+    groupDrafts: new GroupDraftsRepo(db),
   };
 }
 
@@ -37,6 +40,7 @@ export {
   ChatSessionsRepo,
   CheckpointRepo,
   DocumentsRepo,
+  GroupDraftsRepo,
   MessagesRepo,
   NotesWrittenRepo,
   PostsRepo,

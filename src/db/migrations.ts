@@ -171,4 +171,35 @@ CREATE INDEX agent_deliveries_status ON agent_deliveries (status, created_at);`,
     up: `ALTER TABLE agent_messages ADD COLUMN in_conversation INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX agent_deliveries_pane ON agent_deliveries (pane_id, created_at);`,
   },
+  {
+    version: 7,
+    name: 'session-taint-drafts-taps',
+    // chat_sessions.taint: what outside content a chat's claude session has read (comma-joined
+    // TaintSource values). The session is resumed with that content in context, so the next run
+    // starts tainted; a fresh session starts clean (src/engine/session.ts).
+    // group_drafts: a group post a tainted DM run asked for, held until the owner's next DM
+    // message is an explicit "yes" (src/listener/groupDrafts.ts). Code posts the stored text.
+    // tap_claims: one tap per triggering owner message (src/skill/agents.ts).
+    up: `ALTER TABLE chat_sessions ADD COLUMN taint TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE group_drafts (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  dm_chat_id  INTEGER NOT NULL,
+  text        TEXT NOT NULL,
+  parse_mode  TEXT,
+  taint       TEXT NOT NULL DEFAULT '',
+  status      TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','posting','posted','discarded','expired','failed')),
+  created_at  INTEGER NOT NULL DEFAULT (unixepoch()),
+  decided_at  INTEGER
+);
+CREATE INDEX group_drafts_pending ON group_drafts (dm_chat_id, status, id);
+
+CREATE TABLE tap_claims (
+  chat_id             INTEGER NOT NULL,
+  trigger_message_id  INTEGER NOT NULL,
+  pane_id             TEXT NOT NULL,
+  created_at          INTEGER NOT NULL DEFAULT (unixepoch()),
+  PRIMARY KEY (chat_id, trigger_message_id)
+);`,
+  },
 ];

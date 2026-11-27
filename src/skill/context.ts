@@ -2,7 +2,7 @@
 // Secrets/paths arrive (absolute) via the env that the engine wrapper injects.
 import { GrammyError, HttpError } from 'grammy';
 import { loadSkillConfig, type SkillConfig } from '../config.js';
-import { taintedBy } from '../engine/runState.js';
+import { taintedBy, type TaintSource } from '../engine/runState.js';
 import { openDb, type DB } from '../db/index.js';
 import { migrate } from '../db/migrate.js';
 import { makeRepos, type Repos } from '../db/repos/index.js';
@@ -36,6 +36,21 @@ export function errMsg(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+/** A tainted DM run asked to post to the group. send-message turns this into a held draft
+ *  (src/listener/groupDrafts.ts); other sends just fail. */
+export class NeedsConfirmationError extends Error {
+  constructor(
+    readonly target: number,
+    readonly sources: TaintSource[],
+  ) {
+    super(
+      `needs_confirmation: this turn's context holds outside content (${sources.join(', ')}), so it can't post to the group. ` +
+        'Only a text send-message can be held for the owner to confirm.',
+    );
+    this.name = 'NeedsConfirmationError';
+  }
+}
+
 /** The chat a send targets. Default = the originating chat (TELEGRAM_TARGET_CHAT). The model
  *  may override with `--to group|dm|<id>` (e.g. the owner asks from their DM to post to the team
  *  group). Always validated against the allowlist. */
@@ -57,15 +72,13 @@ export function resolveTargetChat(ctx: Ctx, to?: string | boolean): number {
       `target chat ${target} is not in the allowlist [${ctx.cfg.allowedChats.join(', ')}]`,
     );
   }
-  // A run from the owner's DM that has read outside content (an email, a Drive doc, a file, an
-  // agent's screen) may not post to the group: that content could be steering it. The owner
-  // confirms in a fresh message, and that run is clean.
+  // A run from the owner's DM whose context holds outside content (an email, a Drive doc, a
+  // file, an agent's screen, read this turn or earlier in the resumed session) may not post to
+  // the group: that content could be steering it. send-message holds the draft instead, and
+  // code posts it only on the owner's explicit "yes".
   const tainted = taintedBy();
   if (target === ctx.cfg.chatId && ctx.cfg.targetChatId !== ctx.cfg.chatId && tainted.length > 0) {
-    throw new Error(
-      `needs_confirmation: this turn read outside content (${tainted.join(', ')}), so it can't post to the group. ` +
-        'Send the owner the exact draft in their DM and ask them to confirm; post it when they reply.',
-    );
+    throw new NeedsConfirmationError(target, tainted);
   }
   return target;
 }

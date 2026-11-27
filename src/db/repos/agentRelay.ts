@@ -162,6 +162,15 @@ export class AgentRelayRepo {
     return Number(info.lastInsertRowid);
   }
 
+  /** Claim the one tap a triggering owner message allows. True for the first claim only. */
+  claimTap(chatId: number, triggerMessageId: number, paneId: string): boolean {
+    return (
+      this.db
+        .prepare('INSERT OR IGNORE INTO tap_claims (chat_id, trigger_message_id, pane_id) VALUES (?, ?, ?)')
+        .run(chatId, triggerMessageId, paneId).changes === 1
+    );
+  }
+
   getDelivery(id: number): AgentDeliveryRow | undefined {
     return this.db.prepare(`SELECT * FROM agent_deliveries WHERE id = ?`).get(id) as
       | AgentDeliveryRow

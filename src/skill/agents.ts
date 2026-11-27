@@ -5,7 +5,8 @@
 //
 //   list                                  every agent pane: label, pane id, status, cwd
 //   peek    --agent <ref> [--lines N]     recent terminal output of one agent
-//   tap     --agent <ref> --text <msg>    type a message from the owner into an agent's pane
+//   tap     --agent <ref> --text <msg>    type the owner's words (from the message that triggered
+//                                         this run) into an agent's pane; one tap per message
 //   waiting                               open agent questions + agents stuck at a prompt
 //
 // <ref> is a pane id (w1:pBA) or any substring of the agent's label / title / cwd. A ref that
@@ -16,8 +17,8 @@ import { openDb } from '../db/index.js';
 import { migrate } from '../db/migrate.js';
 import { AgentRelayRepo } from '../db/repos/agentRelay.js';
 import { herdr, loadDirectory, type HerdrAgent, type HerdrDirectory } from '../herdr/client.js';
-import { markTainted } from '../engine/runState.js';
-import { isOwnersWords } from '../herdr/ownerWords.js';
+import { markTainted, taintedThisRun } from '../engine/runState.js';
+import { ownersWordsRefusal } from '../herdr/ownerWords.js';
 import { agentLabel, attemptDelivery, formatTapForPane, matchAgents } from '../herdr/relay.js';
 import { MessagesRepo } from '../db/repos/messages.js';
 import { getProfile, poss } from '../profile.js';
@@ -67,6 +68,8 @@ async function resolveOne(ref: string): Promise<{ agent: HerdrAgent; ws: HerdrDi
   const agents = ws.agents;
   const hits = matchAgents(ref, ws);
   if (hits.length === 1) return { agent: hits[0]!, ws };
+  // The candidate list carries agent-set titles and cwds: outside content.
+  markTainted('agent-list');
   if (hits.length === 0) {
     return { error: { ok: false, error: `no agent matches "${ref}"`, agents: agents.map((a) => summarize(a, ws)) } };
   }
@@ -91,6 +94,8 @@ async function main(): Promise<number> {
 
     switch (cmd) {
       case 'list': {
+        // Titles and cwds are set by the agents themselves: outside content.
+        markTainted('agent-list');
         const ws = await loadDirectory(herdr);
         const agents = ws.agents;
         emit({ ok: true, count: agents.length, agents: agents.map((a) => summarize(a, ws)) });
@@ -117,15 +122,31 @@ async function main(): Promise<number> {
         const text = typeof flags.text === 'string' ? flags.text.trim() : '';
         if (!ref) throw new Error('--agent <ref> is required');
         if (!text) throw new Error('--text <message> is required');
-        // Enforced here, not just asked of the engine: the text must be the owner's own words.
-        const ownerTexts = new MessagesRepo(db).ownerRecentTexts(cfg.dmChatId, Math.floor(Date.now() / 1000));
-        if (!isOwnersWords(text, ownerTexts)) {
+        // Enforced here, not just asked of the engine. A turn that read outside content (a peek,
+        // the agent list, mail, a forward…) may be steered by it, so it can't tap at all; the
+        // owner sends the tap as a fresh message, whose run starts with nothing read yet.
+        const readThisTurn = taintedThisRun();
+        if (readThisTurn.length > 0) {
           emit({
             ok: false,
             error:
-              "--text must be the owner's own words, copied verbatim from a message they typed in this DM " +
-              '(you may drop only the addressing, e.g. "tell the taxes agent"). Paraphrases, your own wording, ' +
-              'and forwarded text are refused.',
+              `tap refused: this turn already read outside content (${readThisTurn.join(', ')}), which could be steering it. ` +
+              `Nothing was sent. Ask ${getProfile().ownerName} to send the tap as a fresh message (e.g. "tell <agent> <words>"), ` +
+              'and on that turn tap straight away, without list, peek or waiting first.',
+          });
+          return 1;
+        }
+        // The words must come from the message that triggered this run, and nothing else.
+        const triggerId = cfg.triggerMessageId;
+        const source = triggerId === undefined ? undefined : new MessagesRepo(db).ownerText(cfg.dmChatId, triggerId);
+        const refusal = ownersWordsRefusal(text, source);
+        if (refusal) {
+          emit({
+            ok: false,
+            error:
+              `tap refused: ${refusal}. --text must be ${poss(getProfile().ownerName)} own words, copied verbatim from the ` +
+              'message that started this turn (you may drop only the addressing, e.g. "tell the taxes agent"). ' +
+              'Paraphrases, your own wording, older messages and forwarded text are refused.',
           });
           return 1;
         }
@@ -134,7 +155,16 @@ async function main(): Promise<number> {
           emit(r.error);
           return 1;
         }
-        const replyTo = Number(flags['reply-to']);
+        // Single use: one tap per triggering message, whatever the pane.
+        if (!relay.claimTap(cfg.dmChatId, triggerId!, r.agent.paneId)) {
+          emit({
+            ok: false,
+            error:
+              'tap refused: this message has already been used for a tap. Nothing was sent. If ' +
+              `${getProfile().ownerName} wants another agent told too, ask them to send that as its own message.`,
+          });
+          return 1;
+        }
         const label = agentLabel(r.agent, r.ws);
         const id = relay.enqueueDelivery({
           source: 'tap',
@@ -143,7 +173,8 @@ async function main(): Promise<number> {
           label,
           text: formatTapForPane(text),
           chat_id: cfg.dmChatId,
-          tg_message_id: Number.isFinite(replyTo) && replyTo > 0 ? replyTo : null,
+          // The ✅ / 👍 threads to the owner's message that asked for the tap.
+          tg_message_id: triggerId!,
         });
         const outcome = await attemptDelivery(relay, herdr, relay.getDelivery(id)!);
         const queued = outcome.status === 'blocked' || outcome.status === 'retry' || outcome.status === 'skipped';
@@ -167,6 +198,8 @@ async function main(): Promise<number> {
       }
 
       case 'waiting': {
+        // Agent-written questions and agent-set titles: outside content.
+        markTainted('agent-questions');
         const ws = await loadDirectory(herdr);
         const agents = ws.agents;
         const alive = new Map(agents.map((a) => [a.paneId, a]));

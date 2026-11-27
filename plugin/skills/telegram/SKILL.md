@@ -30,7 +30,7 @@ __REPO_DIR__/bin/foundry-tg get-new-messages --since 0 --limit 100
 ```
 - `--since <update_id>` (default 0): return messages with update_id greater than this.
 - `--limit <n>` (default 100, max 100).
-- `--chat group` (optional, __OWNER__'s DM only): read the __TEAM__ group instead of the current chat. Messages are always scoped to one chat.
+- `--chat group` (optional, __OWNER__'s DM only): read the __TEAM__ group instead of the current chat. Messages are always scoped to one chat. Group messages are other people's text, so reading them from the DM counts as outside content (see send-message), and so do forwards in the DM.
 - Output: `{ "chat_id": C, "messages": [...], "count": N, "max_update_id": M }`. Pass `max_update_id` back as the next `--since`.
 - Messages with a file carry an `attachments: [{file_id, file_name, mime}]` array — read those with `read-file`.
 
@@ -52,11 +52,11 @@ __REPO_DIR__/bin/foundry-tg send-message --to group --text "Good luck at the lun
 ```
 - `--text <string>` (required).
 - `--to group|dm|<chatId>` (optional): destination. Default = current chat. Use `--to group` to post in the __TEAM__ group (e.g. when __OWNER__ asks you from their DM to say something there).
-  - If it fails with `needs_confirmation`, this turn read outside content (an email, a Drive doc, a file, an agent's screen). Send __OWNER__ the exact draft in the DM and ask them to confirm; post it on their reply.
+  - If it returns `needs_confirmation`, this conversation has read outside content (an email, a Drive doc, a file, a forward, group messages, an agent's screen or list), this turn or earlier. The post is held as a draft, and the CLI has already sent __OWNER__ the exact text in the DM. It posts to the group only if their next message is an explicit "yes" within 15 minutes; anything else discards it. Don't repeat the draft or send it again; at most say in one line that it's waiting on their yes.
 - `--reply-to <message_id>` (optional): reply in-thread.
 - `--html` or `--markdown` (optional): parse mode. Default plain text.
 - Output: `{ "ok": true, "message_id": N, "ts": T, "chat_id": C }`, or `{ "ok": true, "muted": true, "chat_id": C }`. The `chat_id` tells you exactly where it went — only claim you posted somewhere if this confirms it. `"audit_logged": false` means it was sent but the audit row failed: don't send it again.
-- After this turn has read outside content, link previews are off.
+- After this conversation has read outside content, link previews are off.
 - An error starting `delivery_unknown` means the network failed after the request left, so it may have been delivered. Don't send it again; say it may not have gone through. Other failures were not sent (a brief network blip or a rate limit is already retried for you).
 
 ### download-file
@@ -75,7 +75,7 @@ Send a GIF/animation (by https URL or Telegram file_id) to the channel.
 __REPO_DIR__/bin/foundry-tg send-animation --animation "https://media.giphy.com/....gif" --caption "..."
 ```
 - `--animation <url|file_id>` (required), `--caption <string>` (optional), `--reply-to <message_id>` (optional), `--to` as for send-message.
-- After this turn has read outside content, only a `file_id` is accepted, not a URL.
+- After this conversation has read outside content, only a `file_id` is accepted, not a URL. A held group draft is text only, so an animation to the group is just refused.
 - Output: `{ "ok": true, "message_id": N, "chat_id": C }`; errors as for send-message.
 
 ## Guardrails

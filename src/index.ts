@@ -11,6 +11,7 @@ import { RateLimiter } from './engine/rateLimit.js';
 import { herdr } from './herdr/client.js';
 import { makeAgentReplyRouter, startDeliveryWorker } from './listener/agentReplies.js';
 import { Debouncer } from './listener/debounce.js';
+import { makeDraftConfirmer } from './listener/groupDrafts.js';
 import { runLoop } from './listener/loop.js';
 import { installProcessGuards } from './listener/processGuards.js';
 import { createShutdownController } from './listener/shutdown.js';
@@ -70,6 +71,9 @@ async function main(): Promise<void> {
   // Brokk; queued deliveries (agent at a permission prompt) are retried in the background.
   const relayDeps = { repos, api, herdr, dmChatId: cfg.telegramDmChatId };
   const routeAgentReplies = makeAgentReplyRouter(relayDeps);
+  // A group post a tainted DM run asked for is held as a draft; the owner's next DM message
+  // either confirms it (code posts the stored text) or discards it.
+  const confirmDrafts = makeDraftConfirmer({ cfg, repos, api });
   if (cfg.telegramDmChatId !== undefined) {
     startDeliveryWorker(relayDeps, controller.signal);
     log.info('herdr agent relay enabled (DM replies -> agent panes)');
@@ -101,6 +105,13 @@ async function main(): Promise<void> {
       // but never let the relay stall the rest of the batch.
       log.error({ err: err instanceof Error ? err.message : String(err) }, 'agent reply routing failed');
       updates = all.filter((u) => !(u.message?.reply_to_message && u.message.chat.id === cfg.telegramDmChatId));
+    }
+    if (updates.length === 0) return;
+    try {
+      updates = await confirmDrafts(updates);
+    } catch (err) {
+      // Never let a draft check stall the batch; the draft stays pending until it lapses.
+      log.error({ err: err instanceof Error ? err.message : String(err) }, 'draft confirmation failed');
     }
     if (updates.length === 0) return;
     await reactive(updates);

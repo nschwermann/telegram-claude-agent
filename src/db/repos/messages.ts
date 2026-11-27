@@ -76,17 +76,17 @@ export class MessagesRepo {
       .all(sinceUpdateId, ...chatIds, limit) as MessageWithRaw[];
   }
 
-  /** The owner's own recent words in their DM: messages they typed (not forwarded), newest
-   *  first, within `windowS`. Code that acts on "what the owner asked" checks against these. */
-  ownerRecentTexts(dmChatId: number, nowS: number, windowS = 30 * 60, limit = 8): string[] {
-    const rows = this.db
+  /** The text of one message the owner typed in their DM (not a forward), or undefined. A tap
+   *  checks its words against the message that triggered the run, and nothing else. */
+  ownerText(dmChatId: number, messageId: number): string | undefined {
+    const row = this.db
       .prepare(
         `SELECT text, raw FROM messages
-          WHERE chat_id = ? AND from_id = ? AND ts >= ? AND text IS NOT NULL
-          ORDER BY update_id DESC LIMIT ?`,
+          WHERE chat_id = ? AND from_id = ? AND message_id = ? AND text IS NOT NULL
+          ORDER BY update_id DESC LIMIT 1`,
       )
-      .all(dmChatId, dmChatId, nowS - windowS, limit) as { text: string; raw: string | null }[];
-    return rows.filter((r) => !isForwarded(r.raw)).map((r) => r.text);
+      .get(dmChatId, dmChatId, messageId) as { text: string; raw: string | null } | undefined;
+    return row && !isForwarded(row.raw) ? row.text : undefined;
   }
 
   /** Recent incoming messages for one chat (for conversation history), oldest→newest. */

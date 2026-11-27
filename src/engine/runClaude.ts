@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { AppConfig } from '../config.js';
 import { childLogger } from '../logger.js';
+import { readRunTaint, seedRunState, type TaintSource } from './runState.js';
 
 const log = childLogger('engine');
 
@@ -29,6 +30,12 @@ export interface RunClaudeOptions {
   /** 'none' = a JSON-only run (capture triage): no tools, skills, plugin or MCP at all, so
    *  text it is classifying can't make it call anything. Default 'skills'. */
   tools?: 'skills' | 'none';
+  /** The Telegram message this run answers. Skill CLIs get it as FOUNDRY_TRIGGER_MESSAGE_ID;
+   *  `tap` checks its words against that message only. */
+  triggerMessageId?: number;
+  /** Taint the run starts with: `inherited` from the resumed session, `turn` for the
+   *  triggering message itself (a forward). See engine/runState.ts. */
+  seedTaint?: { inherited?: readonly TaintSource[]; turn?: readonly TaintSource[] };
 }
 
 export interface EngineResult {
@@ -39,6 +46,9 @@ export interface EngineResult {
   numTurns?: number;
   raw?: unknown;
   error?: string;
+  /** Every taint mark the run's state held when it ended, inherited ones included. A run that
+   *  timed out or never finished reports 'run-state-missing': its marks can't be known. */
+  taint?: TaintSource[];
 }
 
 interface ClaudeJsonResult {
@@ -178,7 +188,12 @@ export function buildArgs(cfg: AppConfig, opts: RunClaudeOptions): string[] {
   return args;
 }
 
-function buildEnv(cfg: AppConfig, targetChatId: number | undefined, runState: string): NodeJS.ProcessEnv {
+function buildEnv(
+  cfg: AppConfig,
+  targetChatId: number | undefined,
+  runState: string,
+  triggerMessageId?: number,
+): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
 
   // COST GUARDRAIL: in subscription mode the CLI must use the logged-in OAuth/keychain
@@ -211,6 +226,9 @@ function buildEnv(cfg: AppConfig, targetChatId: number | undefined, runState: st
   env.FOUNDRY_RUN_SCOPE = isDmRun(cfg, targetChatId ?? cfg.telegramChatId) ? 'dm' : 'group';
   env.VAULT_PATH = cfg.vaultPath;
   env.FOUNDRY_RUN_STATE = runState;
+  // The message this run answers: a tap may only send words from it (src/skill/agents.ts).
+  if (triggerMessageId !== undefined) env.FOUNDRY_TRIGGER_MESSAGE_ID = String(triggerMessageId);
+  else delete env.FOUNDRY_TRIGGER_MESSAGE_ID;
   // GOOGLE_* (client id/secret/refresh token) are already inherited via process.env from
   // the listener's .env, so the google skill child can auth; it's only *usable* when the
   // run opts into the google allowlist.
@@ -221,7 +239,8 @@ function buildEnv(cfg: AppConfig, targetChatId: number | undefined, runState: st
 export function runClaude(cfg: AppConfig, opts: RunClaudeOptions): Promise<EngineResult> {
   const args = buildArgs(cfg, opts);
   const runState = mkdtempSync(join(tmpdir(), 'foundry-run-'));
-  const env = buildEnv(cfg, opts.targetChatId, runState);
+  if (opts.seedTaint) seedRunState(runState, opts.seedTaint);
+  const env = buildEnv(cfg, opts.targetChatId, runState, opts.triggerMessageId);
   // The run-state dir holds the run's taint marks, so it must outlive the child: on a timeout
   // the promise settles at once, but the child (and the skill CLIs it started) may still be
   // running until SIGTERM/SIGKILL lands. Remove it on 'close' only (or when nothing was
@@ -275,22 +294,26 @@ export function runClaude(cfg: AppConfig, opts: RunClaudeOptions): Promise<Engin
 
     child.on('error', (err: NodeJS.ErrnoException) => {
       if (child.pid === undefined) removeRunState(); // never started: nothing can still use it
+      // The child may still be running (and tainting): its marks aren't known yet.
+      const taint: TaintSource[] = ['run-state-missing'];
       if (controller.signal.aborted) {
-        settle({ ok: false, error: `engine timeout after ${cfg.claudeTimeoutMs}ms` });
+        settle({ ok: false, error: `engine timeout after ${cfg.claudeTimeoutMs}ms`, taint });
       } else {
-        settle({ ok: false, error: `spawn failed: ${err.message}` });
+        settle({ ok: false, error: `spawn failed: ${err.message}`, taint });
       }
     });
 
     child.on('close', (code) => {
       clearTimeout(killTimer);
+      // Read the marks before the dir goes: the session stores them for its next run.
+      const taint = readRunTaint(runState);
       removeRunState();
       if (controller.signal.aborted) {
-        settle({ ok: false, error: `engine timeout after ${cfg.claudeTimeoutMs}ms` });
+        settle({ ok: false, error: `engine timeout after ${cfg.claudeTimeoutMs}ms`, taint: ['run-state-missing'] });
         return;
       }
       if (code !== 0) {
-        settle({ ok: false, error: `claude exited ${code}: ${stderr.slice(0, 500)}` });
+        settle({ ok: false, error: `claude exited ${code}: ${stderr.slice(0, 500)}`, taint });
         return;
       }
       try {
@@ -303,12 +326,14 @@ export function runClaude(cfg: AppConfig, opts: RunClaudeOptions): Promise<Engin
           numTurns: parsed.num_turns,
           raw: parsed,
           error: parsed.is_error === true ? (parsed.result ?? 'engine returned is_error') : undefined,
+          taint,
         });
       } catch (err) {
         settle({
           ok: false,
           error: `failed to parse claude json: ${err instanceof Error ? err.message : String(err)}`,
           raw: stdout.slice(0, 1000),
+          taint,
         });
       }
     });

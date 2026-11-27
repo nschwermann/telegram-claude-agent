@@ -139,6 +139,7 @@ export function makeReactiveTrigger(deps: TriggerDeps) {
 
     const msgText = m.text ?? m.caption ?? '';
     const attachments = attachmentsOf(m);
+    const forwardedFrom = forwardSource(m);
 
     const result = await runInChatSession(
       { cfg: deps.cfg, repos: deps.repos, botUsername: deps.botUsername },
@@ -151,12 +152,16 @@ export function makeReactiveTrigger(deps: TriggerDeps) {
           isDm,
           attachments,
           fromOwnerDm,
-          forwardSource(m),
+          forwardedFrom,
         ),
         model: deps.cfg.claudeModelHeavy, // Sonnet 5 for substantive replies
         enableGoogle: true, // Calendar/Gmail/Drive read, in group + DM
         // herdr agent controls: the owner's own DM only (chat id == their user id, sender too).
         enableAgents: fromOwnerDm,
+        // `tap` may only send words from this message. A forwarded DM message is someone else's
+        // text: the run starts tainted, so it can't tap or post to the group unconfirmed.
+        triggerMessageId: m.message_id,
+        turnTaint: isDm && forwardedFrom !== undefined ? ['forward'] : undefined,
         wrap: (fn) => withTyping(deps.api, chatId, fn),
       },
     );

@@ -31,7 +31,9 @@ The owner: "what's the invoices agent doing?" ──► Brokk engine (DM turn) �
   run's target chat is the DM.
 - **Routing is by swipe-reply.** A reply to a ❓/📣 message goes to that agent and never reaches
   Brokk's engine. Everything else goes to Brokk as before, and Brokk uses `tap` when the owner names an
-  agent. Tap text must be the owner's own words; the persona and skill both say so.
+  agent. Tap text must be the owner's own words from the message that started the turn, one tap
+  per message, and never in a turn that has peeked, listed or read other outside content; the
+  CLI enforces it (`src/herdr/ownerWords.ts`, `src/skill/agents.ts`).
 - **No double-typing.** `claim()` moves a delivery to `sending` atomically. A claim older than
   2 min counts as abandoned.
 - **Blocked panes queue.** An agent at a permission prompt can't take input. The delivery stays
