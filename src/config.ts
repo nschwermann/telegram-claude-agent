@@ -85,6 +85,8 @@ const appSchema = z.object({
   // --- Storage / logging ---
   dbPath: z.string().default('./data/foundry.sqlite'),
   downloadDir: z.string().default('./data/downloads'),
+  // Unset = keep message payloads and downloads forever (src/listener/retention.ts).
+  messageRetentionDays: z.coerce.number().int().positive().optional(),
   logLevel: z.enum(LOG_LEVELS).default('info'),
 });
 
@@ -126,6 +128,7 @@ export function loadConfig(): AppConfig {
     postsPerDayCap: raw('POSTS_PER_DAY_CAP'),
     dbPath: raw('FOUNDRY_DB_PATH'),
     downloadDir: raw('DOWNLOAD_DIR'),
+    messageRetentionDays: raw('MESSAGE_RETENTION_DAYS'),
     logLevel: raw('LOG_LEVEL'),
   });
 

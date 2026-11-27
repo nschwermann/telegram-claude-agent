@@ -15,6 +15,7 @@ import { makeDispatcher, redrivePending } from './listener/dispatch.js';
 import { makeDraftConfirmer } from './listener/groupDrafts.js';
 import { runLoop } from './listener/loop.js';
 import { installProcessGuards } from './listener/processGuards.js';
+import { startRetention } from './listener/retention.js';
 import { createShutdownController } from './listener/shutdown.js';
 import { makeReactiveTrigger } from './listener/trigger.js';
 import { childLogger } from './logger.js';
@@ -63,6 +64,9 @@ async function main(): Promise<void> {
     db.close();
     process.exit(1);
   }
+
+  // MESSAGE_RETENTION_DAYS (opt-in): prune old message payloads and downloads, now and daily.
+  startRetention({ repos, downloadDir: cfg.downloadDir, days: cfg.messageRetentionDays }, controller.signal);
 
   // One shared per-hour cap across reactive + capture, to protect the Claude budget.
   const rateLimiter = new RateLimiter(cfg.claudeCallsPerHour);

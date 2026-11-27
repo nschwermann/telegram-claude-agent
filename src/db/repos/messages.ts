@@ -87,6 +87,12 @@ export class MessagesRepo {
       .all(sinceUpdateId, ...chatIds, limit) as MessageWithRaw[];
   }
 
+  /** Retention (src/listener/retention.ts): drop the full update payload of messages sent
+   *  before `beforeSec` (epoch s). Returns how many rows changed. */
+  clearRawBefore(beforeSec: number): number {
+    return this.db.prepare('UPDATE messages SET raw = NULL WHERE ts < ? AND raw IS NOT NULL').run(beforeSec).changes;
+  }
+
   /** The text of one message the owner typed in their DM (not a forward), or undefined. A tap
    *  checks its words against the message that triggered the run, and nothing else. */
   ownerText(dmChatId: number, messageId: number): string | undefined {
@@ -101,9 +107,11 @@ export class MessagesRepo {
   }
 }
 
-/** Did this stored update carry a forwarded message? Forwarded text is someone else's words. */
+/** Did this stored update carry a forwarded message? Forwarded text is someone else's words.
+ *  Every message is stored with its raw update, so a missing one was pruned by retention and
+ *  can't be checked: it counts as forwarded. */
 export function isForwarded(raw: string | null): boolean {
-  if (!raw) return false;
+  if (!raw) return true;
   try {
     const m = (JSON.parse(raw) as { message?: Record<string, unknown> }).message ?? {};
     return m.forward_origin !== undefined || m.forward_from !== undefined || m.forward_date !== undefined;

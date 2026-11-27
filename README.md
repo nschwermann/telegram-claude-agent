@@ -271,7 +271,8 @@ The bot's @-handle isn't configured: it comes from Telegram (`getMe`) at startup
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REFRESH_TOKEN` | unset | Read-only Google access (`pnpm google:auth` mints the token) |
 | `GROUP_CALENDAR_IDS` | unset | Comma-separated calendar ids (`primary` = your primary calendar) whose event details a group run may see. Every other calendar gives the group busy blocks only |
 | `FOUNDRY_DB_PATH` | `./data/foundry.sqlite` | SQLite state |
-| `DOWNLOAD_DIR` | `./data/downloads` | Downloaded Telegram/Drive files |
+| `DOWNLOAD_DIR` | `./data/downloads` | Downloaded Telegram files (a Drive file is read in a temp dir and removed) |
+| `MESSAGE_RETENTION_DAYS` | unset (keep forever) | At startup and daily: null `messages.raw` (the full Telegram update) for messages older than N days, and delete files in `DOWNLOAD_DIR` older than N days. Message text, ids and the vault are kept |
 | `LOG_LEVEL` | `info` | pino level |
 | `LOG_PRETTY` | `false` | Human-readable logs off a TTY |
 
