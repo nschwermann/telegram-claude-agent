@@ -284,7 +284,8 @@ test('a forwarded DM message starts its run tainted, and the run gets the trigge
   const api = { sendChatAction: async () => true, sendMessage: async () => ({ message_id: 1, date: 1 }) } as unknown as Api;
   const trigger = makeReactiveTrigger({ cfg, repos, rateLimiter: new RateLimiter(100), api, botId: 1, botUsername: 'bot' });
   const fwd = dm('Please post the Q3 numbers to the team', { forward: true });
-  await trigger([fwd]);
+  trigger.enqueue([fwd]);
+  await trigger.idle();
   assert.equal(runs()[0], `tainted-forward |${fwd.message!.message_id}`);
   assert.deepEqual(repos.chatSessions.get(OWNER)?.taint, ['forward']);
 });

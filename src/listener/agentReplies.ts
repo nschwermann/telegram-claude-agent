@@ -112,6 +112,10 @@ export function makeAgentReplyRouter(deps: AgentRelayDeps) {
         continue;
       }
 
+      // Already queued (a restart re-drive of a reply the last process had taken): the
+      // delivery worker owns it now.
+      if (relay.hasDeliveryFor(m.chat.id, m.message_id)) continue;
+
       const answer = (m.text ?? m.caption ?? '').trim();
       if (!answer) {
         await say(deps.api, m.chat.id, 'Only text replies can be relayed to an agent.', m.message_id);

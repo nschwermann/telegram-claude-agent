@@ -19,6 +19,15 @@ export type MessageView = Omit<MessageRow, 'raw'>;
 /** Same, but keeps `raw` so the caller can extract attachment metadata. */
 export type MessageWithRaw = MessageView & { raw: string | null };
 
+/** A message the listener has not finished with (see markHandled). */
+export interface UnhandledRow {
+  update_id: number;
+  chat_id: number;
+  ts: number;
+  raw: string | null;
+  run_id: string | null;
+}
+
 export class MessagesRepo {
   constructor(private readonly db: DB) {}
 
@@ -33,6 +42,33 @@ export class MessagesRepo {
            (@update_id, @message_id, @chat_id, @from_user, @from_id, @ts, @text, @reply_to, @entities, @raw)`,
       )
       .run(m);
+  }
+
+  /** The listener is done with these updates (relayed, confirmed a draft, answered, or not a
+   *  trigger). Until then a message is re-driven at startup (src/listener/dispatch.ts). */
+  markHandled(updateIds: readonly number[]): void {
+    const stmt = this.db.prepare('UPDATE messages SET handled_at = unixepoch() WHERE update_id = ? AND handled_at IS NULL');
+    this.db.transaction(() => {
+      for (const id of updateIds) stmt.run(id);
+    })();
+  }
+
+  /** Record the engine run that answers these updates, before it starts. */
+  setRunId(updateIds: readonly number[], runId: string): void {
+    const stmt = this.db.prepare('UPDATE messages SET run_id = ? WHERE update_id = ?');
+    this.db.transaction(() => {
+      for (const id of updateIds) stmt.run(runId, id);
+    })();
+  }
+
+  /** Messages the listener ingested but never finished with, oldest first. */
+  unhandled(): UnhandledRow[] {
+    return this.db
+      .prepare(
+        `SELECT update_id, chat_id, ts, raw, run_id FROM messages
+          WHERE handled_at IS NULL ORDER BY update_id ASC`,
+      )
+      .all() as UnhandledRow[];
   }
 
   getSince(sinceUpdateId: number, limit = 100): MessageView[] {

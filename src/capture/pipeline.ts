@@ -12,7 +12,7 @@
 import type { AppConfig } from '../config.js';
 import type { Repos } from '../db/repos/index.js';
 import { ingestTelegramFile } from '../documents/ingest.js';
-import { RateLimiter } from '../engine/rateLimit.js';
+import type { RateLimiter } from '../engine/rateLimit.js';
 import type { BurstAttachment, BurstMessage, CaptureDoc } from '../engine/prompts.js';
 import { childLogger } from '../logger.js';
 import type { Api } from '../telegram/client.js';
@@ -49,14 +49,11 @@ export interface CaptureDeps {
   /** Override the proactive responder (tests). Defaults to maybeRespond. Pass `null` to
    *  disable speaking entirely. */
   respond?: Responder | null;
-  /** Per-day cap on proactive posts (defaults to one built from cfg.postsPerDayCap). */
-  proactiveLimiter?: RateLimiter;
   /** Injectable clock for deterministic dating (tests). Defaults to new Date(). */
   now?: () => Date;
   botUsername?: string;
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The burst's date and time on the bot host's local clock (the process TZ; set `TZ` in the
  *  LaunchAgent to pin it). Both halves come from the same clock: a UTC date with a local time
@@ -71,15 +68,12 @@ export function localDateTime(d: Date): { dateStr: string; timeStr: string } {
 
 function defaultRespond(deps: CaptureDeps): Responder | null {
   if (deps.respond === null) return null;
-  const proactiveLimiter =
-    deps.proactiveLimiter ?? new RateLimiter(deps.cfg.postsPerDayCap, DAY_MS);
   return (messages, result, docs, dateStr, timeStr) =>
     maybeRespond(
       {
         cfg: deps.cfg,
         repos: deps.repos,
         rateLimiter: deps.rateLimiter,
-        proactiveLimiter,
         api: deps.api,
         botUsername: deps.botUsername,
       },

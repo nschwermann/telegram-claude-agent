@@ -2,7 +2,7 @@
 // Secrets/paths arrive (absolute) via the env that the engine wrapper injects.
 import { GrammyError, HttpError } from 'grammy';
 import { loadSkillConfig, type SkillConfig } from '../config.js';
-import { taintedBy, type TaintSource } from '../engine/runState.js';
+import { markSent, taintedBy, type TaintSource } from '../engine/runState.js';
 import { openDb, type DB } from '../db/index.js';
 import { migrate } from '../db/migrate.js';
 import { makeRepos, type Repos } from '../db/repos/index.js';
@@ -142,15 +142,25 @@ export async function withRetry<T>(fn: () => Promise<T>, attempts = 3, baseMs = 
 }
 
 /** Record a send that already happened. Telegram has the message, so a failed audit write
- *  (e.g. SQLITE_BUSY) must not turn the result into an error: the engine would send again. */
+ *  (e.g. SQLITE_BUSY) must not turn the result into an error: the engine would send again.
+ *  The row carries this run's id, and the run-state marker records the send even when the row
+ *  can't be written, so the listener never delivers a fallback reply on top of it. */
 export function auditSent(ctx: Ctx, post: PostInput): boolean {
+  markSent();
   for (let i = 0; i < 2; i++) {
     try {
-      ctx.repos.posts.insert(post);
+      ctx.repos.posts.insert({ ...post, run_id: ctx.cfg.runId ?? null });
       return true;
     } catch (err) {
       log.error({ err: errMsg(err), chat_id: post.chat_id }, 'audit write failed after a successful send');
     }
   }
   return false;
+}
+
+/** Audit a MUTE_SENDS send that was suppressed. It counts as this run speaking: the engine did
+ *  its job, so no fallback reply goes out either. */
+export function auditMuted(ctx: Ctx, post: PostInput): void {
+  ctx.repos.posts.insert({ ...post, run_id: ctx.cfg.runId ?? null });
+  markSent();
 }

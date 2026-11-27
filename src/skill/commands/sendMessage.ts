@@ -3,6 +3,7 @@ import { taintedBy, type TaintSource } from '../../engine/runState.js';
 import { DRAFT_TTL_S, draftPreview } from '../../listener/groupDrafts.js';
 import { getProfile } from '../../profile.js';
 import {
+  auditMuted,
   auditSent,
   NeedsConfirmationError,
   resolveTargetChat,
@@ -39,7 +40,7 @@ export async function sendMessage(flags: Flags, ctx: Ctx) {
 
   // MUTE_SENDS: log to the audit trail but do not actually send.
   if (ctx.cfg.muteSends) {
-    ctx.repos.posts.insert({ type: 'reply', text, reasoning: 'MUTE_SENDS=true: suppressed', chat_id: target });
+    auditMuted(ctx, { type: 'reply', text, reasoning: 'MUTE_SENDS=true: suppressed', chat_id: target });
     return { ok: true as const, muted: true as const, chat_id: target };
   }
 
@@ -70,7 +71,7 @@ async function holdForConfirmation(ctx: Ctx, text: string, parseMode: ParseMode 
   const preview = draftPreview(text, getProfile().teamName);
   try {
     if (ctx.cfg.muteSends) {
-      ctx.repos.posts.insert({ type: 'reply', text: preview, reasoning: `MUTE_SENDS=true: suppressed (draft #${draftId})`, chat_id: dm });
+      auditMuted(ctx, { type: 'reply', text: preview, reasoning: `MUTE_SENDS=true: suppressed (draft #${draftId})`, chat_id: dm });
     } else {
       // Plain text and no link preview: the owner sees exactly the characters that would post.
       await withRetry(() => ctx.api.sendMessage(dm, preview, { link_preview_options: { is_disabled: true } }));

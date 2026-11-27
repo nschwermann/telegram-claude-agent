@@ -1,16 +1,16 @@
 // Foundry Bot — listener entrypoint. Loads config, opens + migrates the DB, connects to
 // Telegram, and runs the always-on long-poll loop until a shutdown signal drains it.
-import type { Update } from 'grammy/types';
 import { makeCaptureHandler } from './capture/pipeline.js';
 import { ConfigError, loadConfig, type AppConfig } from './config.js';
 import { migrate } from './db/migrate.js';
 import { openDb } from './db/index.js';
 import { makeRepos } from './db/repos/index.js';
-import type { BurstAttachment, BurstMessage } from './engine/prompts.js';
+import type { BurstMessage } from './engine/prompts.js';
 import { RateLimiter } from './engine/rateLimit.js';
 import { herdr } from './herdr/client.js';
 import { makeAgentReplyRouter, startDeliveryWorker } from './listener/agentReplies.js';
 import { Debouncer } from './listener/debounce.js';
+import { makeDispatcher, redrivePending } from './listener/dispatch.js';
 import { makeDraftConfirmer } from './listener/groupDrafts.js';
 import { runLoop } from './listener/loop.js';
 import { installProcessGuards } from './listener/processGuards.js';
@@ -65,7 +65,9 @@ async function main(): Promise<void> {
 
   // One shared per-hour cap across reactive + capture, to protect the Claude budget.
   const rateLimiter = new RateLimiter(cfg.claudeCallsPerHour);
-  const reactive = makeReactiveTrigger({ cfg, repos, rateLimiter, api, botId, botUsername });
+  // Engine turns run off the poll loop, one queue per chat (listener/trigger.ts). Shutdown kills a
+  // running turn and leaves its messages for the next start to re-drive.
+  const reactive = makeReactiveTrigger({ cfg, repos, rateLimiter, api, botId, botUsername, signal: controller.signal });
 
   // herdr agent relay: the owner's swipe-replies to agent texts go to the agent's pane, not to
   // Brokk; queued deliveries (agent at a permission prompt) are retried in the background.
@@ -96,64 +98,19 @@ async function main(): Promise<void> {
     );
   }
 
-  const onUpdates = async (all: Update[]): Promise<void> => {
-    let updates: Update[];
-    try {
-      updates = await routeAgentReplies(all);
-    } catch (err) {
-      // Fail closed for the agent's reply (it isn't re-routed to Brokk as if meant for him) —
-      // but never let the relay stall the rest of the batch.
-      log.error({ err: err instanceof Error ? err.message : String(err) }, 'agent reply routing failed');
-      updates = all.filter((u) => !(u.message?.reply_to_message && u.message.chat.id === cfg.telegramDmChatId));
-    }
-    if (updates.length === 0) return;
-    try {
-      updates = await confirmDrafts(updates);
-    } catch (err) {
-      // Never let a draft check stall the batch; the draft stays pending until it lapses.
-      log.error({ err: err instanceof Error ? err.message : String(err) }, 'draft confirmation failed');
-    }
-    if (updates.length === 0) return;
-    await reactive(updates);
-    if (debouncer) {
-      for (const u of updates) {
-        const m = u.message;
-        // Capture is for the team group only. The owner's DM (personal mail, agent screens,
-        // anything they tell the bot privately) must never be staged into the team's Inbox.
-        if (!m || m.chat.id !== cfg.telegramChatId) continue;
-        if (m.from?.is_bot || m.from?.id === botId) continue;
-        // Capture text, captioned media, and bare file/photo drops (a file dropped in the
-        // channel should always land in the Inbox — even with no caption).
-        const text =
-          m.text ??
-          m.caption ??
-          (m.document ? `[shared a file: ${m.document.file_name ?? 'document'}]` : undefined) ??
-          (m.photo ? '[shared a photo]' : undefined) ??
-          null;
-        if (!text) continue;
-        // Documents ride along so the pipeline can download + extract them. Photos are left as
-        // the text placeholder above — the extractor has nothing to say about a JPEG.
-        const attachments: BurstAttachment[] = m.document
-          ? [
-              {
-                fileId: m.document.file_id,
-                fileName: m.document.file_name ?? null,
-                mime: m.document.mime_type ?? null,
-              },
-            ]
-          : [];
-        debouncer.add({
-          from: m.from?.username ?? m.from?.first_name ?? null,
-          ts: m.date,
-          text,
-          attachments,
-          // Carried so a proactive response can reply in the right chat, to the right message.
-          chatId: m.chat.id,
-          messageId: m.message_id,
-        });
-      }
-    }
-  };
+  const dispatch = makeDispatcher({
+    cfg,
+    repos,
+    botId,
+    routeAgentReplies,
+    confirmDrafts,
+    reactive,
+    capture: debouncer ? (item) => debouncer.add(item) : undefined,
+  });
+
+  // Messages the last process ingested but never finished with (it crashed or was stopped mid
+  // turn): answer the recent ones before polling for new ones.
+  await redrivePending({ repos, allowedChatIds: cfg.allowedChatIds, dispatch });
 
   try {
     await runLoop({
@@ -163,9 +120,13 @@ async function main(): Promise<void> {
       allowedChatIds: cfg.allowedChatIds,
       pollTimeoutS: cfg.pollTimeoutS,
       signal: controller.signal,
-      onUpdates,
+      onUpdates: (updates) => dispatch(updates),
     });
   } finally {
+    // The shutdown signal kills any running engine turn (also when the loop died of an error);
+    // wait for it to wind down (SIGKILL after 5 s) before the DB closes under it.
+    controller.abort();
+    await reactive.idle();
     debouncer?.stop();
     db.close();
     log.info('database closed; shutdown complete');

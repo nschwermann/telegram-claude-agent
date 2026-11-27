@@ -162,6 +162,16 @@ export class AgentRelayRepo {
     return Number(info.lastInsertRowid);
   }
 
+  /** Has this owner message already been queued for a pane? (A restart re-drive must not
+   *  type the same reply twice.) */
+  hasDeliveryFor(chatId: number, tgMessageId: number): boolean {
+    return (
+      this.db
+        .prepare(`SELECT 1 FROM agent_deliveries WHERE source = 'reply' AND chat_id = ? AND tg_message_id = ? LIMIT 1`)
+        .get(chatId, tgMessageId) !== undefined
+    );
+  }
+
   /** Claim the one tap a triggering owner message allows. True for the first claim only. */
   claimTap(chatId: number, triggerMessageId: number, paneId: string): boolean {
     return (

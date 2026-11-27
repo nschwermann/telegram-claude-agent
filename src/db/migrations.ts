@@ -202,4 +202,18 @@ CREATE TABLE tap_claims (
   PRIMARY KEY (chat_id, trigger_message_id)
 );`,
   },
+  {
+    version: 8,
+    name: 'message-handled-run-id',
+    // messages.handled_at: when the listener finished with a message (agent relay, draft check,
+    // reactive turn). NULL = not finished: at startup, a recent one is re-driven
+    // (src/listener/dispatch.ts). Rows from before this migration count as handled.
+    // messages.run_id: the engine run that answers it. A re-drive skips a message whose run
+    // already posted (posts.run_id, which the skill CLIs now fill from FOUNDRY_RUN_ID).
+    up: `ALTER TABLE messages ADD COLUMN handled_at INTEGER;
+ALTER TABLE messages ADD COLUMN run_id TEXT;
+UPDATE messages SET handled_at = unixepoch();
+CREATE INDEX messages_unhandled ON messages (update_id) WHERE handled_at IS NULL;
+CREATE INDEX posts_run ON posts (run_id) WHERE run_id IS NOT NULL;`,
+  },
 ];

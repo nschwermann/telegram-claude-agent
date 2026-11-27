@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { AppConfig } from '../config.js';
 import { childLogger } from '../logger.js';
-import { readRunTaint, seedRunState, type TaintSource } from './runState.js';
+import { readRunSent, readRunTaint, seedRunState, type TaintSource } from './runState.js';
 
 const log = childLogger('engine');
 
@@ -36,6 +36,11 @@ export interface RunClaudeOptions {
   /** Taint the run starts with: `inherited` from the resumed session, `turn` for the
    *  triggering message itself (a forward). See engine/runState.ts. */
   seedTaint?: { inherited?: readonly TaintSource[]; turn?: readonly TaintSource[] };
+  /** This run's id. Skill CLIs get it as FOUNDRY_RUN_ID and tag every posts row with it, so
+   *  the listener can tell whether this run (and not another) spoke. */
+  runId?: string;
+  /** Abort the run (listener shutdown): the child is killed as on a timeout. */
+  signal?: AbortSignal;
 }
 
 export interface EngineResult {
@@ -49,6 +54,8 @@ export interface EngineResult {
   /** Every taint mark the run's state held when it ended, inherited ones included. A run that
    *  timed out or never finished reports 'run-state-missing': its marks can't be known. */
   taint?: TaintSource[];
+  /** A skill CLI marked the run as having sent a message (runState.markSent). */
+  sentMarked?: boolean;
 }
 
 interface ClaudeJsonResult {
@@ -193,6 +200,7 @@ function buildEnv(
   targetChatId: number | undefined,
   runState: string,
   triggerMessageId?: number,
+  runId?: string,
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
 
@@ -229,6 +237,9 @@ function buildEnv(
   // The message this run answers: a tap may only send words from it (src/skill/agents.ts).
   if (triggerMessageId !== undefined) env.FOUNDRY_TRIGGER_MESSAGE_ID = String(triggerMessageId);
   else delete env.FOUNDRY_TRIGGER_MESSAGE_ID;
+  // Tags the run's posts rows, so "did this run speak?" doesn't depend on other runs.
+  if (runId !== undefined) env.FOUNDRY_RUN_ID = runId;
+  else delete env.FOUNDRY_RUN_ID;
   // GOOGLE_* (client id/secret/refresh token) are already inherited via process.env from
   // the listener's .env, so the google skill child can auth; it's only *usable* when the
   // run opts into the google allowlist.
@@ -240,7 +251,7 @@ export function runClaude(cfg: AppConfig, opts: RunClaudeOptions): Promise<Engin
   const args = buildArgs(cfg, opts);
   const runState = mkdtempSync(join(tmpdir(), 'foundry-run-'));
   if (opts.seedTaint) seedRunState(runState, opts.seedTaint);
-  const env = buildEnv(cfg, opts.targetChatId, runState, opts.triggerMessageId);
+  const env = buildEnv(cfg, opts.targetChatId, runState, opts.triggerMessageId, opts.runId);
   // The run-state dir holds the run's taint marks, so it must outlive the child: on a timeout
   // the promise settles at once, but the child (and the skill CLIs it started) may still be
   // running until SIGTERM/SIGKILL lands. Remove it on 'close' only (or when nothing was
@@ -265,6 +276,13 @@ export function runClaude(cfg: AppConfig, opts: RunClaudeOptions): Promise<Engin
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), cfg.claudeTimeoutMs);
     let killTimer: NodeJS.Timeout;
+    // Shutdown kills the child too, so nothing it started can still send after the listener
+    // has gone (a re-drive at the next start would answer the same message again).
+    const onShutdown = () => controller.abort();
+    if (opts.signal?.aborted) controller.abort();
+    else opts.signal?.addEventListener('abort', onShutdown, { once: true });
+    const stopReason = () =>
+      opts.signal?.aborted ? 'engine aborted: listener shutting down' : `engine timeout after ${cfg.claudeTimeoutMs}ms`;
 
     log.info({ model: opts.model ?? cfg.claudeModelTriage, auth: cfg.claudeAuthMode }, 'spawning claude -p');
 
@@ -293,11 +311,14 @@ export function runClaude(cfg: AppConfig, opts: RunClaudeOptions): Promise<Engin
     });
 
     child.on('error', (err: NodeJS.ErrnoException) => {
-      if (child.pid === undefined) removeRunState(); // never started: nothing can still use it
+      if (child.pid === undefined) {
+        removeRunState(); // never started: nothing can still use it
+        opts.signal?.removeEventListener('abort', onShutdown);
+      }
       // The child may still be running (and tainting): its marks aren't known yet.
       const taint: TaintSource[] = ['run-state-missing'];
       if (controller.signal.aborted) {
-        settle({ ok: false, error: `engine timeout after ${cfg.claudeTimeoutMs}ms`, taint });
+        settle({ ok: false, error: stopReason(), taint });
       } else {
         settle({ ok: false, error: `spawn failed: ${err.message}`, taint });
       }
@@ -305,15 +326,17 @@ export function runClaude(cfg: AppConfig, opts: RunClaudeOptions): Promise<Engin
 
     child.on('close', (code) => {
       clearTimeout(killTimer);
+      opts.signal?.removeEventListener('abort', onShutdown);
       // Read the marks before the dir goes: the session stores them for its next run.
       const taint = readRunTaint(runState);
+      const sentMarked = readRunSent(runState);
       removeRunState();
       if (controller.signal.aborted) {
-        settle({ ok: false, error: `engine timeout after ${cfg.claudeTimeoutMs}ms`, taint: ['run-state-missing'] });
+        settle({ ok: false, error: stopReason(), taint: ['run-state-missing'], sentMarked });
         return;
       }
       if (code !== 0) {
-        settle({ ok: false, error: `claude exited ${code}: ${stderr.slice(0, 500)}`, taint });
+        settle({ ok: false, error: `claude exited ${code}: ${stderr.slice(0, 500)}`, taint, sentMarked });
         return;
       }
       try {
@@ -327,6 +350,7 @@ export function runClaude(cfg: AppConfig, opts: RunClaudeOptions): Promise<Engin
           raw: parsed,
           error: parsed.is_error === true ? (parsed.result ?? 'engine returned is_error') : undefined,
           taint,
+          sentMarked,
         });
       } catch (err) {
         settle({
@@ -334,6 +358,7 @@ export function runClaude(cfg: AppConfig, opts: RunClaudeOptions): Promise<Engin
           error: `failed to parse claude json: ${err instanceof Error ? err.message : String(err)}`,
           raw: stdout.slice(0, 1000),
           taint,
+          sentMarked,
         });
       }
     });

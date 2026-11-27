@@ -187,6 +187,8 @@ export interface SkillConfig {
   logLevel: (typeof LOG_LEVELS)[number];
   /** The Telegram message this engine run answers (FOUNDRY_TRIGGER_MESSAGE_ID), if any. */
   triggerMessageId?: number;
+  /** The engine run this CLI call belongs to (FOUNDRY_RUN_ID); tags its posts rows. */
+  runId?: string;
 }
 
 function parseChatList(raw: string | undefined, fallback: number[]): number[] {
@@ -235,6 +237,7 @@ export function loadSkillConfig(): SkillConfig {
     allowedChats,
     muteSends: boolEnv('MUTE_SENDS', false),
     triggerMessageId: Number.isInteger(trigger) && trigger > 0 ? trigger : undefined,
+    runId: raw('FOUNDRY_RUN_ID') || undefined,
     dbPath: resolve(process.cwd(), parsed.data.dbPath),
     downloadDir: resolve(process.cwd(), parsed.data.downloadDir),
   };

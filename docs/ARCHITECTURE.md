@@ -19,8 +19,9 @@ notice when the engine should run and to relay text in and out.
 - **Engine:** **`claude -p`** (headless Claude Code CLI), working dir = the Obsidian vault, skills
   loaded per run with `--plugin-dir`. Auth swappable via `CLAUDE_AUTH_MODE` (`subscription` default | `apikey`). **Haiku** for
   triage/classification; escalate to a larger model only when posting or writing a substantive summary.
-- **State:** **better-sqlite3** — checkpoint, processed-update dedup, post audit log, doc cache,
-  `review_items`. Schema in `docs/PRD.md` (Data models).
+- **State:** **better-sqlite3** — ingest checkpoint, processed-update dedup, a per-message handled
+  mark, post audit log (tagged with the engine run's id), doc cache, `review_items`. Schema in
+  `src/db/migrations.ts` (the original design is in `docs/PRD.md`, Data models).
 - **Vault writes:** direct local filesystem writes (the process runs on the machine where the
   iCloud-synced vault lives — no sync API). Frontmatter + `[[wikilinks]]` + callouts; append-or-create,
   stable filenames, never overwrite human edits.
@@ -48,6 +49,47 @@ Capture and sharing are **separate paths with different privileges**:
 
 This split must be enforced in code before any live posting — see `CLAUDE.md` guardrails, source PRD §5A,
 and the Source Scope & Labeling Guidelines.
+
+## Message handling and restarts
+
+- **Ingest** (`src/listener/loop.ts`): each `getUpdates` batch is stored in `messages` and the
+  checkpoint advanced in one transaction. A crash before the commit loses nothing: Telegram
+  re-delivers everything above the stored offset, and the `update_id` key dedups the replay.
+- **Dispatch** (`src/listener/dispatch.ts`), per batch: the owner's swipe-replies go to agent panes,
+  an owner "yes" may post a held group draft, the reactive trigger queues engine turns, and capture
+  buffers the group's messages. The poll loop awaits only the first two, and neither waits for
+  the engine.
+- **Reactive queue** (`src/listener/trigger.ts`): one queue and worker per chat. Chats run in
+  parallel (at most one turn per allowlisted chat); within a chat, turns run in order because
+  they share one `claude` session. Triggers that queue while a turn runs are answered by one
+  next turn, whose prompt lists every message id and which replies to the latest (a `tap` is bound
+  to the latest). One rate-limit token per engine run. MUTE and the rate cap drop a turn, and the
+  log names its message ids.
+- **One turn per chat** (`src/engine/session.ts`): `runInChatSession` holds a per-chat lock, so a
+  proactive turn and a reactive turn never resume the same session at once.
+- **Did the run speak?** The listener gives each run an id (`FOUNDRY_RUN_ID`). The skill CLIs tag
+  their `posts` rows with it and also write a `sent` marker into the run-state dir, which covers a
+  send whose audit row failed. The fallback that delivers a prose-only answer looks only at this
+  run's posts and marker, never at another run's.
+- **Resume failures** (`src/engine/session.ts`): only a missing session ("No conversation found
+  with session ID", exit 1, nothing run) is retried fresh, and only if the run sent nothing. Any
+  other failure of a resumed run drops the session (its context is never resumed) and is not
+  re-run, since it may already have replied.
+- **At-least-once** (`messages.handled_at`, `messages.run_id`): a message is unhandled until the
+  listener is done with it. A non-trigger is marked at once, a relayed reply or a consumed "yes"
+  after its step, and a trigger when its turn is over (the run id is stored before the run). On
+  shutdown the running turn's child is killed and its messages stay unhandled. At startup,
+  `redrivePending` marks unhandled messages older than 10 minutes as handled without answering
+  them (a long outage must not produce a flood of stale replies), marks those whose run already
+  posted, and feeds the rest through dispatch again. Under launchd, the job's process group
+  (including a `claude` child) is killed with the listener, so an orphaned run can't post after
+  its message was re-driven. The relay skips a reply that already has a delivery queued.
+- **Not re-driven:** capture. Its debounce buffer is in memory, so a restart drops the burst being
+  collected (up to `DEBOUNCE_MAX_WAIT_MS` of group messages). The messages stay in the cache, and
+  the engine still sees them through `get-new-messages`.
+- **Proactive day cap** (`src/capture/respond.ts`): counted from `posts` as proactive runs
+  (`proactive-` run ids) that posted in the last 24 hours, so a SKIP or a failed run spends none
+  of it and a restart doesn't reset it. The hourly engine budget is still in memory.
 
 ## System diagram
 

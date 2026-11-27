@@ -11,8 +11,12 @@
 //   2. MUTE         — kill switch, total silence.
 //   3. caps         — the shared per-hour engine budget + a per-day proactive post cap, so a
 //                     busy channel can't turn him into a chatterbox or burn the subscription.
+//                     The day cap counts proactive runs that actually posted in the last 24 h,
+//                     from the posts table: a SKIP or a failed run spends none of it, and a
+//                     restart doesn't reset it.
 // (MUTE_SENDS is the fourth, and lives further in: the skill's send-message composes and
 //  writes the audit row but doesn't transmit.)
+import { randomUUID } from 'node:crypto';
 import type { AppConfig } from '../config.js';
 import type { Repos } from '../db/repos/index.js';
 import type { RateLimiter } from '../engine/rateLimit.js';
@@ -32,8 +36,6 @@ export interface RespondDeps {
   repos: Repos;
   /** The shared per-hour `claude -p` budget (also spent by capture + reactive replies). */
   rateLimiter: RateLimiter;
-  /** Per-day cap on proactive posts, so he stays a participant and not a nuisance. */
-  proactiveLimiter: RateLimiter;
   /** Used only to deliver a composed reply the engine neglected to send itself. Absent in
    *  tests that stub the engine, in which case that fallback is simply unavailable. */
   api?: Api;
@@ -50,6 +52,10 @@ export type RespondOutcome =
   | 'skipped_by_composer'
   | 'sent'
   | 'failed';
+
+/** Proactive runs' ids start with this, so their posts can be counted for the day cap. */
+export const PROACTIVE_RUN_PREFIX = 'proactive-';
+const DAY_S = 24 * 60 * 60;
 
 /** Where a proactive reply lands: the chat of the burst's last message, replying to it. */
 function targetOf(messages: BurstMessage[]): { chatId: number; messageId: number } | null {
@@ -94,7 +100,8 @@ export async function maybeRespond(
     return 'no_target';
   }
 
-  if (!deps.proactiveLimiter.tryAcquire()) {
+  const spokenToday = deps.repos.posts.countRunsSince(PROACTIVE_RUN_PREFIX, Math.floor(Date.now() / 1000) - DAY_S);
+  if (spokenToday >= cfg.postsPerDayCap) {
     log.info(
       { perDay: cfg.postsPerDayCap, why },
       'proactive post cap reached for the day; staying quiet',
@@ -115,6 +122,7 @@ export async function maybeRespond(
       prompt: buildProactivePrompt(messages, why, target.messageId, docs),
       model: cfg.claudeModelHeavy, // escalate: Haiku triaged, the heavy model actually speaks
       enableGoogle: true, // so a scheduling question can be answered from the owner's calendar
+      runId: `${PROACTIVE_RUN_PREFIX}${randomUUID()}`,
     },
   );
 
@@ -142,7 +150,13 @@ export async function maybeRespond(
     }
     const delivered = await deliverReply(
       { cfg, repos: deps.repos, api: deps.api },
-      { chatId: target.chatId, text, replyTo: target.messageId, reasoning: `fallback: proactive composer did not call send-message (${why})` },
+      {
+        chatId: target.chatId,
+        text,
+        replyTo: target.messageId,
+        reasoning: `fallback: proactive composer did not call send-message (${why})`,
+        runId: res.runId,
+      },
     );
     if (!delivered.ok) {
       log.error({ error: delivered.error, why }, 'proactive composer did not send, and the fallback send failed');

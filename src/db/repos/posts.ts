@@ -50,16 +50,20 @@ export class PostsRepo {
     return row.n;
   }
 
-  /** Total posts across every chat. Used to tell whether an engine turn spoke AT ALL (the
-   *  skill's send-* commands write a row) or answered into the void.
-   *
-   *  Deliberately not scoped to the turn's own chat: a turn may legitimately route its reply
-   *  elsewhere (`--to dm` on a group question it judged too sensitive to answer in public).
-   *  Scoped per-chat, that would read as "never sent" and the fallback would push the text
-   *  into the chat the engine just chose to avoid. Any send at all means it routed on
-   *  purpose — leave it alone. */
-  countAll(): number {
-    return (this.db.prepare(`SELECT COUNT(*) AS n FROM posts`).get() as { n: number }).n;
+  /** How many posts one engine run made (the skill CLIs tag each row with FOUNDRY_RUN_ID).
+   *  Counts every chat: a run that routed its reply elsewhere (`--to dm`) still spoke. */
+  countByRun(runId: string): number {
+    const row = this.db.prepare(`SELECT COUNT(*) AS n FROM posts WHERE run_id = ?`).get(runId) as { n: number };
+    return row.n;
+  }
+
+  /** How many distinct runs whose id starts with `prefix` posted since `sinceSec` (epoch s).
+   *  The proactive day cap counts the proactive runs that actually spoke. */
+  countRunsSince(prefix: string, sinceSec: number): number {
+    const row = this.db
+      .prepare(`SELECT COUNT(DISTINCT run_id) AS n FROM posts WHERE substr(run_id, 1, ?) = ? AND ts >= ?`)
+      .get(prefix.length, prefix, sinceSec) as { n: number };
+    return row.n;
   }
 
   /** Brokk's recent outgoing messages to a chat (for conversation history). */

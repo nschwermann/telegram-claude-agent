@@ -12,7 +12,11 @@ import { RateLimiter } from '../engine/rateLimit.js';
 import type { BurstMessage } from '../engine/prompts.js';
 import { foremanLogPath, reviewQueueHeading } from '../vault/writer.js';
 import { parseCaptureResult } from './classify.js';
-import { maybeRespond, type RespondDeps } from './respond.js';
+import { maybeRespond, PROACTIVE_RUN_PREFIX, type RespondDeps } from './respond.js';
+import { openDb } from '../db/index.js';
+import { migrate } from '../db/migrate.js';
+import { makeRepos } from '../db/repos/index.js';
+import { fakeClaude } from '../testing/fakeClaude.js';
 
 function tmpVault(): string {
   return mkdtempSync(join(tmpdir(), 'foundry-respond-'));
@@ -33,6 +37,7 @@ function cfg(vaultPath: string, over: Partial<AppConfig> = {}): AppConfig {
 const repos = {
   chatSessions: { get: () => undefined, set: () => {}, clear: () => {} },
   checkpoint: { setLastRunAt: () => {} },
+  posts: { countRunsSince: () => 0 },
 } as unknown as Repos;
 
 function deps(vaultPath: string, over: Partial<AppConfig> = {}): RespondDeps {
@@ -40,7 +45,6 @@ function deps(vaultPath: string, over: Partial<AppConfig> = {}): RespondDeps {
     cfg: cfg(vaultPath, over),
     repos,
     rateLimiter: new RateLimiter(20),
-    proactiveLimiter: new RateLimiter(8),
   };
 }
 
@@ -101,7 +105,6 @@ test('SHADOW_MODE: the intent is logged for review and NO engine call is made', 
 
     // The heavy model is never spent in shadow — the whole point of a free calibration period.
     assert.equal(d.rateLimiter.count, 0, 'no engine budget consumed');
-    assert.equal(d.proactiveLimiter.count, 0, 'no post budget consumed');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -123,7 +126,7 @@ test('MUTE silences him even with shadow off', async () => {
 test('the per-day post cap stops him before the engine is called', async () => {
   const root = tmpVault();
   try {
-    const d: RespondDeps = { ...deps(root), proactiveLimiter: new RateLimiter(0) };
+    const d = deps(root, { postsPerDayCap: 0 });
     assert.equal(await maybeRespond(d, BURST, WARRANTED, [], '2026-07-13', '15:46'), 'post_capped');
     assert.equal(d.rateLimiter.count, 0, 'the shared engine budget is not spent when post-capped');
   } finally {
@@ -150,4 +153,22 @@ test('a burst with no chat/message id cannot be replied to', async () => {
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('the day cap counts proactive runs that posted, from the DB: a SKIP spends none, a restart resets none', async () => {
+  const fake = fakeClaude({ postsPerDayCap: 1 });
+  const db = openDb(fake.cfg.dbPath);
+  migrate(db);
+  const realRepos = makeRepos(db);
+  // A fresh deps object each call: what a restart gives (nothing kept in memory).
+  const d = (): RespondDeps => ({ cfg: fake.cfg, repos: realRepos, rateLimiter: new RateLimiter(20) });
+  const burst = (text: string): BurstMessage[] => [{ ...BURST[0]!, text }];
+
+  assert.equal(await maybeRespond(d(), burst('which slot works?'), WARRANTED, [], '2026-07-13', '15:46'), 'skipped_by_composer');
+  assert.equal(await maybeRespond(d(), burst('which slot works? [send] [say:11:15 works]'), WARRANTED, [], '2026-07-13', '15:47'), 'sent');
+  assert.equal(await maybeRespond(d(), burst('and now? [send]'), WARRANTED, [], '2026-07-13', '15:48'), 'post_capped');
+  assert.equal(fake.runs().length, 2, 'the capped one never reached the engine');
+  // A reactive reply in the same chat is not a proactive post.
+  realRepos.posts.insert({ type: 'reply', text: 'x', chat_id: -100123, run_id: 'some-reactive-run' });
+  assert.equal(realRepos.posts.countRunsSince(PROACTIVE_RUN_PREFIX, 0), 1);
 });

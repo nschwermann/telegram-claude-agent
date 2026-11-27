@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Api, GrammyError, HttpError } from 'grammy';
-import { markTainted } from '../engine/runState.js';
+import { markTainted, readRunSent } from '../engine/runState.js';
 import { sendAnimation } from './commands/sendAnimation.js';
 import { sendMessage } from './commands/sendMessage.js';
 import { withRetry, type Ctx } from './context.js';
@@ -144,4 +144,33 @@ test('an audit-row failure after a successful send still reports the send as ok'
   const r = await inRun(false, () => sendMessage({ text: 'hi' }, ctx));
   assert.equal(calls.length, 1, 'sent exactly once');
   assert.deepEqual(r, { ok: true, message_id: 7, ts: 1, chat_id: 42, audit_logged: false });
+});
+
+// --- run id: the listener tells whether THIS run sent ------------------------------------
+
+test('a send tags its posts row with the run id and marks the run state, even when the row fails', async () => {
+  const ok = fakeCtx();
+  (ok.ctx.cfg as { runId?: string }).runId = 'run-7';
+  await inRun(false, async () => {
+    await sendMessage({ text: 'hi' }, ok.ctx);
+    assert.equal((ok.posts[0] as { run_id: string }).run_id, 'run-7');
+    assert.equal(readRunSent(process.env.FOUNDRY_RUN_STATE!), true);
+  });
+
+  const lost = fakeCtx({
+    insert: () => {
+      throw new Error('SQLITE_BUSY: database is locked');
+    },
+  });
+  await inRun(false, async () => {
+    assert.equal(readRunSent(process.env.FOUNDRY_RUN_STATE!), false);
+    await sendMessage({ text: 'hi' }, lost.ctx);
+    assert.equal(readRunSent(process.env.FOUNDRY_RUN_STATE!), true, 'the marker outlives the lost row');
+  });
+
+  const failed = fakeCtx({ send: async () => Promise.reject(tgError(400)) });
+  await inRun(false, async () => {
+    await assert.rejects(sendMessage({ text: 'hi' }, failed.ctx));
+    assert.equal(readRunSent(process.env.FOUNDRY_RUN_STATE!), false, 'no marker for a send that failed');
+  });
 });

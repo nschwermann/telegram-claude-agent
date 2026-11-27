@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { taintedBy } from '../../engine/runState.js';
-import { auditSent, resolveTargetChat, withRetry, type Ctx, type Flags } from '../context.js';
+import { auditMuted, auditSent, resolveTargetChat, withRetry, type Ctx, type Flags } from '../context.js';
 
 const schema = z.object({
   animation: z.string().min(1, '--animation is required (https URL or file_id)'),
@@ -31,7 +31,7 @@ export async function sendAnimation(flags: Flags, ctx: Ctx) {
   }
 
   if (ctx.cfg.muteSends) {
-    ctx.repos.posts.insert({ type: 'gif', text: caption ?? animation, reasoning: 'MUTE_SENDS=true: suppressed', chat_id: target });
+    auditMuted(ctx, { type: 'gif', text: caption ?? animation, reasoning: 'MUTE_SENDS=true: suppressed', chat_id: target });
     return { ok: true as const, muted: true as const, chat_id: target };
   }
 

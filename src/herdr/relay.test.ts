@@ -276,3 +276,18 @@ test('oneLine keeps the owner\'s line breaks visible without newlines', async ()
   assert.equal(oneLine('first\r\n\n  second  \nthird'), 'first ↵ second ↵ third');
   assert.ok(!formatTapForPane('a\nb').includes('\n'));
 });
+
+test('router: a re-driven reply that is already queued is not typed into the pane again', async () => {
+  const repos = freshRepos();
+  seedAsk(repos, 900);
+  const { hd, prompts } = fakeHerdr([agent()]);
+  const { api } = fakeApi();
+  const route = makeAgentReplyRouter({ repos, api, herdr: hd, dmChatId: OWNER });
+  const reply = dmUpdate({ replyTo: 900, text: 'yes, ship it' });
+
+  await route([reply]);
+  // The restart re-drive hands the same update in again (the last process died before marking it).
+  const rest = await route([reply]);
+  assert.equal(rest.length, 0, 'still consumed: it is not meant for Brokk');
+  assert.equal(prompts.length, 1, 'typed once');
+});

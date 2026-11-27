@@ -106,18 +106,20 @@ test('countByChat is scoped per chat', () => {
   }
 });
 
-// The `sent` guard counts posts across ALL chats, not the turn's own chat. A group-triggered
-// turn that deliberately routes its answer to the DM (`--to dm`, because it judged the reply
-// too sensitive for the channel) must read as "sent" — otherwise the fallback would push its
-// text into the very chat it chose to avoid.
-test('countAll sees a send that was routed to another chat', () => {
+// The `sent` guard counts a run's posts across ALL chats, not the turn's own chat. A
+// group-triggered turn that deliberately routes its answer to the DM (`--to dm`, because it
+// judged the reply too sensitive for the channel) must read as "sent" — otherwise the fallback
+// would push its text into the very chat it chose to avoid. Another run's posts don't count.
+test('countByRun sees a send that was routed to another chat, and only that run’s', () => {
   const { repos, cleanup } = tmpRepos();
   try {
-    const before = repos.posts.countAll();
-    repos.posts.insert({ type: 'reply', text: 'privately, boss', chat_id: 123456789 });
-    assert.equal(repos.posts.countByChat(CHAT), 0, 'the group chat itself saw nothing…');
-    assert.ok(repos.posts.countAll() > before, '…but the turn did speak, so no fallback');
+    repos.posts.insert({ type: 'reply', text: 'privately, boss', chat_id: 123456789, run_id: 'run-a' });
+    repos.posts.insert({ type: 'reply', text: 'other turn', chat_id: CHAT, run_id: 'run-b' });
+    assert.equal(repos.posts.countByChat(CHAT), 1, 'the group chat itself saw only the other run…');
+    assert.equal(repos.posts.countByRun('run-a'), 1, '…but this turn did speak, so no fallback');
+    assert.equal(repos.posts.countByRun('run-c'), 0);
   } finally {
     cleanup();
   }
 });
+

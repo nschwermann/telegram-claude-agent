@@ -29,6 +29,8 @@ export interface DeliverOpts {
   replyTo?: number;
   /** Recorded on the audit row so a fallback send is distinguishable in review. */
   reasoning?: string;
+  /** The engine run this reply belongs to (posts.run_id), so a re-drive sees it was answered. */
+  runId?: string;
 }
 
 /** Send `text` to `chatId` and record it in the audit trail. Never throws. */
@@ -55,6 +57,7 @@ export async function deliverReply(
       text,
       reasoning: `MUTE_SENDS=true: suppressed (${opts.reasoning ?? 'fallback send'})`,
       chat_id: opts.chatId,
+      run_id: opts.runId ?? null,
     });
     return { ok: true, muted: true };
   }
@@ -68,6 +71,7 @@ export async function deliverReply(
       text,
       reasoning: opts.reasoning ?? 'fallback send',
       chat_id: opts.chatId,
+      run_id: opts.runId ?? null,
     });
     return { ok: true };
   } catch (err) {

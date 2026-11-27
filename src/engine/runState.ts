@@ -13,6 +13,9 @@
 // (chat_sessions.taint) and seeds the next run with it as "inherited" marks. taintedBy()
 // counts both; taintedThisRun() counts only what this turn read, which is what gates a tap.
 //
+// The dir also carries a `sent` marker (markSent), written when a send CLI delivers a message,
+// so the listener knows the run spoke even if the posts row couldn't be written.
+//
 // Fails closed: when FOUNDRY_RUN_STATE is set but the dir is gone or unreadable (the run timed
 // out and the listener cleaned up while a CLI was still running), the run counts as tainted,
 // and a CLI that can't record a mark refuses to read the content.
@@ -31,6 +34,7 @@ export type TaintSource =
   | 'run-state-missing';
 
 const THIS_RUN = 'tainted-';
+const SENT = 'sent';
 const INHERITED = 'inherited-';
 const SOURCE = /^[a-z-]+$/;
 
@@ -87,6 +91,24 @@ export function taintedThisRun(): TaintSource[] {
   } catch {
     return ['run-state-missing'];
   }
+}
+
+/** Record that this run delivered a message. The posts row (tagged with FOUNDRY_RUN_ID) is the
+ *  main record; this marker covers a send whose audit write failed, so the listener still
+ *  knows the run spoke and doesn't deliver a fallback reply on top. Best effort, never throws. */
+export function markSent(): void {
+  const d = process.env.FOUNDRY_RUN_STATE;
+  if (!d) return;
+  try {
+    writeFileSync(join(d, SENT), '');
+  } catch {
+    // The run state is gone (the run timed out); the listener doesn't use a timed-out run's text.
+  }
+}
+
+/** Listener side: did a skill CLI mark this run as having sent? */
+export function readRunSent(dir: string): boolean {
+  return existsSync(join(dir, SENT));
 }
 
 /** Merge taint lists (sorted, de-duplicated). */

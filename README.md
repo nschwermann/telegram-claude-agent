@@ -44,7 +44,15 @@ Key design choices (full log in [`docs/DECISIONS.md`](docs/DECISIONS.md), ADRs i
   or skills (`--setting-sources ""`), gets only `Bash, Read, Glob, Grep, Skill`, and its
   `--allowedTools` lists only the skill CLIs that run may use.
 - **The listener owns the Telegram offset** in SQLite. A batch's ingest and checkpoint advance
-  happen in one transaction, so a crash loses nothing and replays dedupe.
+  happen in one transaction, so a crash between fetch and commit loses no message and a replayed
+  update is stored once.
+- **Replies are at-least-once, off the poll loop.** Engine turns run in a queue per chat, so
+  polling, agent replies and draft confirmations never wait for the engine, and one chat's turns
+  never overlap. Triggers that arrive while a turn runs are answered together in the next one. A
+  message counts as handled only when its turn is over. At startup the listener re-drives
+  unhandled messages under 10 minutes old, and skips any whose engine run already posted (posts
+  carry the run's id). Capture's debounce buffer lives in memory, so a restart drops the burst
+  it was collecting. See [ARCHITECTURE § Message handling](docs/ARCHITECTURE.md#message-handling-and-restarts).
 - **Data boundary, enforced in code.** In the owner's DM the whole vault is open. A run that
   answers the team group gets a PreToolUse hook (`bin/foundry-boundary`) that lets Read reach only
   notes the deny-by-default resolver (`src/vault/sourceBoundary.ts`) calls shareable, and keeps
@@ -61,7 +69,8 @@ Key design choices (full log in [`docs/DECISIONS.md`](docs/DECISIONS.md), ADRs i
 
 ```
 src/
-  listener/   long-poll loop, reactive trigger, debounce, agent-reply router + retry worker
+  listener/   long-poll loop, dispatch + restart re-drive, per-chat reactive queue, debounce,
+              agent-reply router + retry worker
   engine/     claude -p wrapper, prompts/persona, per-chat sessions, rate limit, SKIP guard
   capture/    triage → vault writes, proactive responses
   documents/  download + text extraction
