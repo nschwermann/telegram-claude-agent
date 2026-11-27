@@ -1,10 +1,13 @@
 // Shared execution context for the `foundry-tg` skill CLI. Built once per invocation.
 // Secrets/paths arrive (absolute) via the env that the engine wrapper injects.
+import { GrammyError, HttpError } from 'grammy';
 import { loadSkillConfig, type SkillConfig } from '../config.js';
 import { taintedBy } from '../engine/runState.js';
 import { openDb, type DB } from '../db/index.js';
 import { migrate } from '../db/migrate.js';
 import { makeRepos, type Repos } from '../db/repos/index.js';
+import type { PostInput } from '../db/repos/posts.js';
+import { childLogger } from '../logger.js';
 import { makeApi, type Api } from '../telegram/client.js';
 
 export interface Ctx {
@@ -15,6 +18,8 @@ export interface Ctx {
 }
 
 export type Flags = Record<string, string | boolean>;
+
+const log = childLogger('skill');
 
 export function makeCtx(): Ctx {
   const cfg = loadSkillConfig();
@@ -65,17 +70,74 @@ export function resolveTargetChat(ctx: Ctx, to?: string | boolean): number {
   return target;
 }
 
-/** Retry a flaky async op (e.g. a Telegram API call) a few times with linear backoff.
- *  Telegram HTTP calls occasionally blip; one retry usually clears it. */
+/** Network errors raised while *connecting* (DNS, refused, unreachable): the request never
+ *  reached Telegram, so sending again cannot post twice. A reset or timeout after connecting
+ *  is not on this list: Telegram may already have accepted the message. */
+const PRE_SEND_CODES = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
+  'ENETDOWN',
+]);
+
+/** Longest Telegram flood wait (429 `retry_after`) we sit out inside one CLI call. */
+export const MAX_RETRY_AFTER_S = 30;
+
+/** How long to wait before retrying `err`, or undefined when it must not be retried. Only two
+ *  kinds are safe for a send: a connect-time network error (the request never left), and a 429
+ *  with `retry_after` (Telegram refused it). Anything else may already have been delivered, or
+ *  will fail the same way again (400, 403). */
+export function retryDelayMs(err: unknown, attempt: number, baseMs: number): number | undefined {
+  if (err instanceof GrammyError) {
+    const after = err.parameters.retry_after;
+    if (err.error_code === 429 && typeof after === 'number' && after <= MAX_RETRY_AFTER_S) {
+      return after * 1000;
+    }
+    return undefined;
+  }
+  if (err instanceof HttpError) {
+    const code = (err.error as { code?: unknown } | undefined)?.code;
+    if (typeof code === 'string' && PRE_SEND_CODES.has(code)) return baseMs * (attempt + 1);
+  }
+  return undefined;
+}
+
+/** Retry a Telegram send only when it provably did not post (see retryDelayMs). An error that
+ *  leaves delivery unknown is rethrown with a note telling the engine not to send again. */
 export async function withRetry<T>(fn: () => Promise<T>, attempts = 3, baseMs = 500): Promise<T> {
-  let lastErr: unknown;
-  for (let i = 0; i < attempts; i++) {
+  for (let i = 0; ; i++) {
     try {
       return await fn();
     } catch (err) {
-      lastErr = err;
-      if (i < attempts - 1) await new Promise((r) => setTimeout(r, baseMs * (i + 1)));
+      const wait = retryDelayMs(err, i, baseMs);
+      if (wait !== undefined && i < attempts - 1) {
+        await new Promise((r) => setTimeout(r, wait));
+        continue;
+      }
+      if (err instanceof HttpError && wait === undefined) {
+        throw new Error(
+          `delivery_unknown: ${err.message} The network failed after the request was sent, so ` +
+            'Telegram may have delivered it. Do not send it again; say it may not have gone through.',
+          { cause: err },
+        );
+      }
+      throw err;
     }
   }
-  throw lastErr;
+}
+
+/** Record a send that already happened. Telegram has the message, so a failed audit write
+ *  (e.g. SQLITE_BUSY) must not turn the result into an error: the engine would send again. */
+export function auditSent(ctx: Ctx, post: PostInput): boolean {
+  for (let i = 0; i < 2; i++) {
+    try {
+      ctx.repos.posts.insert(post);
+      return true;
+    } catch (err) {
+      log.error({ err: errMsg(err), chat_id: post.chat_id }, 'audit write failed after a successful send');
+    }
+  }
+  return false;
 }

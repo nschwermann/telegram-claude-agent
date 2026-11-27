@@ -288,6 +288,8 @@ talk to it. What stops a message, a shared file or an email from turning that in
 | A group member searches your mail | `mail-search` works only in a DM run |
 | The DM leaks into the group or the vault Inbox | `get-new-messages` is scoped to the run's chat; capture reads the group only |
 | Injected text (email, Drive doc, file, agent screen) steers a DM run | That run is marked tainted and can't post to the group; you confirm in a fresh message |
+| A tainted run leaks data in a URL Telegram fetches | Its sends have link previews off, and `send-animation` takes only a file_id |
+| A retried send posts twice | Sends retry only a refused connection or a 429, never once Telegram may have the message |
 | The engine taps an agent with words you didn't say | `tap` refuses text that isn't a verbatim span of a message you typed in the DM in the last 30 minutes; forwards don't count |
 | The host's Claude settings widen the engine | `--setting-sources ""` and a fixed `--tools` list |
 | A shared file writes or reads outside its temp dir | Drive names never become paths; zips with symlinks, `..` entries, >2000 entries or >200 MB unpacked are refused; nested zips aren't opened |
