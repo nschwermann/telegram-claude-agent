@@ -82,3 +82,31 @@ test('Debouncer: flushes immediately on cap (mock timers)', async () => {
     mock.timers.reset();
   }
 });
+
+test('Debouncer: a throwing flush is caught, and the next burst still flushes (mock timers)', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const rejections: unknown[] = [];
+  const onRejection = (r: unknown) => rejections.push(r);
+  process.on('unhandledRejection', onRejection);
+  try {
+    const flushed: number[][] = [];
+    let calls = 0;
+    const d = new Debouncer<number>(CFG, async (items) => {
+      calls++;
+      if (calls === 1) throw new Error('EPERM: operation not permitted');
+      flushed.push(items);
+    });
+    d.add(1);
+    mock.timers.tick(1000); // first flush throws
+    await new Promise((r) => setImmediate(r));
+    d.add(2);
+    mock.timers.tick(1000);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(calls, 2);
+    assert.deepEqual(flushed, [[2]]);
+    assert.deepEqual(rejections, [], 'no unhandled rejection escapes the debouncer');
+  } finally {
+    process.off('unhandledRejection', onRejection);
+    mock.timers.reset();
+  }
+});

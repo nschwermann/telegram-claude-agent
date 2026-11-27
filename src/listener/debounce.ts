@@ -2,6 +2,9 @@
 // whole burst is processed as one chunk when the conversation goes quiet (idle timer),
 // with a max-wait cap and a message-count cap so a busy channel still flushes. This is the
 // PROACTIVE/capture trigger — distinct from the reactive @-mention path, which is immediate.
+import { childLogger } from '../logger.js';
+
+const log = childLogger('debounce');
 
 export interface DebounceConfig {
   idleMs: number;
@@ -92,7 +95,17 @@ export class Debouncer<T> {
     this.clearTimers();
     if (this.buffer.isEmpty()) return;
     const items = this.buffer.drain();
-    await this.onFlush(items, reason);
+    // flush runs from a timer (`void this.flush()`), so nothing awaits it: a throw here (an
+    // iCloud EPERM on a vault write, a SQLite error) would be an unhandled rejection. Log it
+    // and drop the burst; the debouncer stays live for the next one.
+    try {
+      await this.onFlush(items, reason);
+    } catch (err) {
+      log.error(
+        { reason, count: items.length, err: err instanceof Error ? err.stack : String(err) },
+        'capture flush failed; burst dropped',
+      );
+    }
   }
 
   /** Cancel timers (e.g. on shutdown). Does not flush. */

@@ -12,6 +12,7 @@ import { herdr } from './herdr/client.js';
 import { makeAgentReplyRouter, startDeliveryWorker } from './listener/agentReplies.js';
 import { Debouncer } from './listener/debounce.js';
 import { runLoop } from './listener/loop.js';
+import { installProcessGuards } from './listener/processGuards.js';
 import { createShutdownController } from './listener/shutdown.js';
 import { makeReactiveTrigger } from './listener/trigger.js';
 import { childLogger } from './logger.js';
@@ -32,6 +33,8 @@ function loadConfigOrExit(): AppConfig {
 }
 
 async function main(): Promise<void> {
+  // Log a stray rejection and keep listening; an uncaught exception still exits for launchd.
+  installProcessGuards(log);
   const cfg = loadConfigOrExit();
   const controller = createShutdownController();
 
