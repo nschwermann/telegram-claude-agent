@@ -3,8 +3,9 @@ import 'dotenv/config';
 // `foundry-google <command> [--flags]` — read-only Calendar / Gmail / Drive for the engine.
 // Prints ONE line of JSON to stdout; logs to stderr. Authenticates as the owner via the stored
 // refresh token (read-only scopes). Each command loads ONLY the Google API it needs (lazy
-// dynamic import), so a calendar query never pulls in the gmail/drive libraries. READ is
-// broad; what reaches the GROUP is gated by F10 + the no-personal-data-leak rule.
+// dynamic import), so a calendar query never pulls in the gmail/drive libraries. A DM run reads
+// broadly. A group run gets no mail, Drive files only if they were shared in the group, and
+// event details only from GROUP_CALENDAR_IDS (free/busy for the rest): see src/google/.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +17,8 @@ import {
   driveClient,
   gmailClient,
 } from '../google/auth.js';
+import { calAgenda, calFind, groupCalendarIds, runScope } from '../google/calendar.js';
+import { driveIdFrom, groupRefusal } from '../google/groupScope.js';
 import { markTainted } from '../engine/runState.js';
 import { childLogger } from '../logger.js';
 
@@ -53,81 +56,6 @@ function num(v: string | boolean | undefined, fallback: number): number {
   const n = typeof v === 'string' ? Number(v) : NaN;
   return Number.isFinite(n) ? n : fallback;
 }
-function fileIdFromUrl(url: string): string | null {
-  return /\/d\/([\w-]+)/.exec(url)?.[1] ?? /[?&]id=([\w-]+)/.exec(url)?.[1] ?? null;
-}
-
-type CalendarApi = Awaited<ReturnType<typeof calendarClient>>;
-
-/** All calendars in the user's list (routines, timeblocks, normal, shared, etc.). */
-async function listCalendars(calendar: CalendarApi): Promise<{ id: string; summary: string }[]> {
-  const res = await calendar.calendarList.list({ maxResults: 250 });
-  return (res.data.items ?? [])
-    .filter((c): c is typeof c & { id: string } => Boolean(c.id))
-    .map((c) => ({ id: c.id, summary: c.summary ?? c.id }));
-}
-
-/** Query one calendar for a window; never throws (a single bad calendar shouldn't sink all). */
-async function eventsIn(
-  calendar: CalendarApi,
-  calId: string,
-  calName: string,
-  timeMin: string,
-  timeMax: string,
-  q?: string,
-) {
-  try {
-    const res = await calendar.events.list({
-      calendarId: calId,
-      ...(q ? { q } : {}),
-      timeMin,
-      timeMax,
-      singleEvents: true,
-      orderBy: 'startTime',
-      maxResults: 50,
-    });
-    return (res.data.items ?? []).map((e) => ({
-      calendar: calName,
-      id: e.id,
-      summary: e.summary,
-      start: e.start?.dateTime ?? e.start?.date,
-      end: e.end?.dateTime ?? e.end?.date,
-      organizer: e.organizer?.email,
-      attendees: (e.attendees ?? []).map((a) => a.email),
-      myStatus: e.attendees?.find((a) => a.self)?.responseStatus,
-    }));
-  } catch {
-    return [];
-  }
-}
-
-async function calAgenda(flags: Flags, auth: OAuth2Client) {
-  const calendar = await calendarClient(auth);
-  const days = num(flags.days, 7);
-  const now = new Date();
-  const timeMin = now.toISOString();
-  const timeMax = new Date(now.getTime() + days * 86_400_000).toISOString();
-
-  const cals = await listCalendars(calendar);
-  const perCal = await Promise.all(cals.map((c) => eventsIn(calendar, c.id, c.summary, timeMin, timeMax)));
-  const events = perCal.flat().sort((a, b) => String(a.start).localeCompare(String(b.start)));
-  return { count: events.length, calendars: cals.map((c) => c.summary), events };
-}
-
-async function calFind(flags: Flags, auth: OAuth2Client) {
-  const calendar = await calendarClient(auth);
-  const q = str(flags.q);
-  const days = num(flags.days, 60);
-  const now = new Date();
-  const timeMin = new Date(now.getTime() - days * 86_400_000).toISOString();
-  const timeMax = new Date(now.getTime() + days * 86_400_000).toISOString();
-
-  const cals = await listCalendars(calendar);
-  const perCal = await Promise.all(cals.map((c) => eventsIn(calendar, c.id, c.summary, timeMin, timeMax, q)));
-  const events = perCal.flat().sort((a, b) => String(a.start).localeCompare(String(b.start)));
-  return { count: events.length, calendars: cals.map((c) => c.summary), events };
-}
-
 async function mailSearch(flags: Flags, auth: OAuth2Client) {
   markTainted('mail');
   const gmail = await gmailClient(auth);
@@ -159,7 +87,7 @@ async function mailSearch(flags: Flags, auth: OAuth2Client) {
 
 async function driveResolve(flags: Flags, auth: OAuth2Client) {
   const drive = await driveClient(auth);
-  const id = flags.id ? str(flags.id) : fileIdFromUrl(str(flags.url));
+  const id = driveIdFrom(flags);
   if (!id) return { ok: false as const, error: 'could not extract a file id from --url (or pass --id)' };
   const res = await drive.files.get({
     fileId: id,
@@ -228,19 +156,15 @@ async function driveRead(flags: Flags, auth: OAuth2Client) {
   return { ok: true as const, name, mimeType: mime, bytes: buf.length, text: ex.text };
 }
 
-/** Commands a run answering the team group may use. Mail is the owner's alone: in the group,
- *  anyone could ask the bot to search it. The engine passes FOUNDRY_RUN_SCOPE per run. */
-const GROUP_COMMANDS = new Set(['cal-agenda', 'cal-find', 'drive-resolve', 'drive-read']);
-
 async function dispatch(command: string | undefined, flags: Flags, auth: OAuth2Client): Promise<unknown> {
-  if (process.env.FOUNDRY_RUN_SCOPE !== 'dm' && command && !GROUP_COMMANDS.has(command)) {
-    return { ok: false, error: `${command} is only available in the owner's private DM` };
-  }
+  // What a group run may do: no mail, Drive only for files shared in the group (groupScope.ts).
+  const refusal = await groupRefusal(command, flags);
+  if (refusal) return refusal;
   switch (command) {
     case 'cal-agenda':
-      return calAgenda(flags, auth);
+      return calAgenda(await calendarClient(auth), flags, runScope(), groupCalendarIds());
     case 'cal-find':
-      return calFind(flags, auth);
+      return calFind(await calendarClient(auth), flags, runScope(), groupCalendarIds());
     case 'mail-search':
       return mailSearch(flags, auth);
     case 'drive-resolve':

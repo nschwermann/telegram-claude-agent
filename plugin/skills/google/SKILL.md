@@ -7,10 +7,17 @@ allowed-tools: Bash(__REPO_DIR__/bin/foundry-google:*)
 # google (Calendar / Gmail / Drive — read-only)
 
 Reads __OWNER_POSS__ Google services **as __OWNER__** via a CLI. Each command prints ONE line of JSON
-to stdout. **Read is broad; sharing is gated:** you may read freely to answer a question, but
-when replying in the GROUP you may only surface the specific __TEAM__ fact asked for —
-never leak __OWNER_POSS__ other calendar events, personal email, or unrelated docs. In __OWNER_POSS__ DM
-you may surface anything.
+to stdout. In __OWNER_POSS__ DM the reads are broad and you may surface anything. In a run that answers
+the GROUP the CLI itself narrows what you get (below), and you still surface only the specific
+__TEAM__ fact asked for.
+
+**In the group:**
+- `mail-search` is refused.
+- Calendar: event details come only from the calendars __OWNER__ configured for the group
+  (`GROUP_CALENDAR_IDS`). Every other calendar shows up as merged `busy` blocks with no titles,
+  and `cal-find` doesn't search it. Say "busy then", never guess what a block is.
+- Drive: `drive-resolve` / `drive-read` open a file only if its link or id was posted in the
+  group. Otherwise ask whoever has the doc to post the link.
 
 CLI: `__REPO_DIR__/bin/foundry-google <command>`
 (also in `$FOUNDRY_GOOGLE`).
@@ -18,22 +25,27 @@ CLI: `__REPO_DIR__/bin/foundry-google <command>`
 ## Commands
 
 ### cal-agenda [--days 7]
-Upcoming events on the primary calendar. Output: `{count, events:[{id,summary,start,end,attendees,myStatus}]}`.
+Upcoming events across __OWNER_POSS__ calendars. Output:
+`{count, calendars:[name], events:[{calendar,id,summary,start,end,organizer,attendees,myStatus}]}`.
+In the group: `events` and `calendars` cover only the group's calendars, plus
+`busy:[{start,end}]` for all the others (`busy_unavailable: true` if that lookup failed) and a `note`.
 
 ### cal-find --q "text" [--days 60]
-Find events matching a query (e.g. an invite from Alex). Output like cal-agenda.
+Find events matching a query (e.g. an invite from Alex). Output like cal-agenda, without `busy`.
+In the group it searches only the group's calendars.
 
 ### mail-search --q "gmail query" [--limit 10]
 **__OWNER__'s DM only** (refused in the group). Search Gmail (standard query syntax, e.g. `from:alex newer_than:7d`). Output:
 `{count, messages:[{id,threadId,from,subject,date,snippet}]}`.
 
 ### drive-resolve --url "<drive link>"  (or --id <fileId>)
-Resolve a Drive link to `{ok,id,name,mimeType,size}`.
+Resolve a Drive link to `{ok,id,name,mimeType,size}`. In the group, only for a link posted there.
 
 ### drive-read --id <fileId>
 Read a doc's text. Google Docs → text, Sheets → CSV, text/* → raw, and **PDF / PPTX / DOCX/DOC/RTF/ODT**
 are downloaded and extracted. Output: `{ok:true,name,mimeType,text}` or
 `{ok:false,reason,...}` (e.g. `extract_failed` for unsupported types such as images).
+In the group, only for a file whose link or id was posted there (`{ok:false,error}` otherwise).
 
 ## Guardrails
 - Answer only what was asked; don't enumerate unrelated events/emails/files, especially in the group.
