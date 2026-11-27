@@ -19,8 +19,8 @@ __TEAM__ fact asked for.
 - Drive: `drive-resolve` / `drive-read` open a file only if its link or id was posted in the
   group. Otherwise ask whoever has the doc to post the link.
 
-CLI: `__REPO_DIR__/bin/foundry-google <command>`
-(also in `$FOUNDRY_GOOGLE`).
+CLI: `__REPO_DIR__/bin/foundry-google <command>`. Always call it by that absolute path, as one
+plain command: `$FOUNDRY_GOOGLE`, pipes and redirects are blocked.
 
 ## Commands
 

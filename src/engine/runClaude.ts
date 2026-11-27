@@ -26,6 +26,9 @@ export interface RunClaudeOptions {
   /** Resume an existing claude -p session (native conversation memory + compaction). When
    *  set, don't also pass systemPrompt — the persona is already in the session. */
   resumeSessionId?: string;
+  /** 'none' = a JSON-only run (capture triage): no tools, skills, plugin or MCP at all, so
+   *  text it is classifying can't make it call anything. Default 'skills'. */
+  tools?: 'skills' | 'none';
 }
 
 export interface EngineResult {
@@ -84,28 +87,62 @@ export function isDmRun(cfg: AppConfig, targetChatId?: number): boolean {
   return cfg.telegramDmChatId !== undefined && targetChatId === cfg.telegramDmChatId;
 }
 
-/** --settings for a group run: the F10 read gate as a PreToolUse hook on the vault tools. */
-export function groupRunSettings(hookPath: string): string {
+const shq = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
+
+/** --settings for every skills run: the boundary hook (src/skill/boundary.ts) as a PreToolUse
+ *  hook. Bash is gated in every run: only one call of a launcher in `launchers` (passed on the
+ *  hook's argv) with plain arguments; Claude Code would otherwise auto-allow read-only shell
+ *  commands like `cat` and `grep -r` across the whole vault. Group runs also gate the vault
+ *  tools (Read / Grep / Glob) to notes shared with the team (F10). */
+export function engineRunSettings(hookPath: string, launchers: string[], group: boolean): string {
+  const command = [hookPath, ...launchers].map(shq).join(' ');
   return JSON.stringify({
     hooks: {
-      PreToolUse: [
-        { matcher: 'Read|Grep|Glob', hooks: [{ type: 'command', command: `'${hookPath.replace(/'/g, "'\\''")}'` }] },
-      ],
+      PreToolUse: [{ matcher: group ? 'Read|Grep|Glob|Bash' : 'Bash', hooks: [{ type: 'command', command }] }],
     },
   });
 }
 
 export function buildArgs(cfg: AppConfig, opts: RunClaudeOptions): string[] {
+  if (opts.tools === 'none') {
+    const args = [
+      '-p',
+      opts.prompt,
+      '--model',
+      opts.model ?? cfg.claudeModelTriage,
+      '--permission-mode',
+      'default',
+      '--setting-sources',
+      '',
+      '--tools',
+      '',
+      '--strict-mcp-config',
+      '--disable-slash-commands',
+      '--output-format',
+      'json',
+    ];
+    if (opts.resumeSessionId) args.push('--resume', opts.resumeSessionId);
+    if (opts.systemPrompt) args.push('--append-system-prompt', opts.systemPrompt);
+    if (cfg.claudeAuthMode === 'apikey' && cfg.claudeMaxBudgetUsd !== undefined) {
+      args.push('--max-budget-usd', String(cfg.claudeMaxBudgetUsd));
+    }
+    return args;
+  }
+
   // Tight allowlist: the telegram skill + its CLI (always). In -p mode anything not allowed
   // is denied. The google skill (Calendar/Gmail/Drive) is added only for runs that opt in, and
   // the agents skill only for turns from the owner's own DM.
-  const allowedTools = ['Skill(foundry-telegram:telegram)', `Bash(${skillCliPath()}:*)`];
+  const launchers = [skillCliPath()];
+  const allowedTools = ['Skill(foundry-telegram:telegram)'];
   if (opts.enableGoogle) {
-    allowedTools.push('Skill(foundry-telegram:google)', `Bash(${googleCliPath()}:*)`);
+    allowedTools.push('Skill(foundry-telegram:google)');
+    launchers.push(googleCliPath());
   }
   if (opts.enableAgents) {
-    allowedTools.push('Skill(foundry-telegram:agents)', `Bash(${agentsCliPath()}:*)`);
+    allowedTools.push('Skill(foundry-telegram:agents)');
+    launchers.push(agentsCliPath());
   }
+  allowedTools.push(...launchers.map((l) => `Bash(${l}:*)`));
 
   const args = [
     '-p',
@@ -127,9 +164,8 @@ export function buildArgs(cfg: AppConfig, opts: RunClaudeOptions): string[] {
     '--output-format',
     'json',
   ];
-  if (!isDmRun(cfg, opts.targetChatId ?? cfg.telegramChatId)) {
-    args.push('--settings', groupRunSettings(boundaryHookPath()));
-  }
+  const group = !isDmRun(cfg, opts.targetChatId ?? cfg.telegramChatId);
+  args.push('--settings', engineRunSettings(boundaryHookPath(), launchers, group));
   if (opts.resumeSessionId) {
     args.push('--resume', opts.resumeSessionId);
   }
@@ -186,6 +222,17 @@ export function runClaude(cfg: AppConfig, opts: RunClaudeOptions): Promise<Engin
   const args = buildArgs(cfg, opts);
   const runState = mkdtempSync(join(tmpdir(), 'foundry-run-'));
   const env = buildEnv(cfg, opts.targetChatId, runState);
+  // The run-state dir holds the run's taint marks, so it must outlive the child: on a timeout
+  // the promise settles at once, but the child (and the skill CLIs it started) may still be
+  // running until SIGTERM/SIGKILL lands. Remove it on 'close' only (or when nothing was
+  // spawned). The CLIs treat a missing dir as tainted, so a straggler fails closed anyway.
+  const removeRunState = () => {
+    try {
+      rmSync(runState, { recursive: true, force: true });
+    } catch (err) {
+      log.warn({ err, runState }, 'could not remove the run-state dir');
+    }
+  };
 
   return new Promise<EngineResult>((resolvePromise) => {
     let settled = false;
@@ -193,8 +240,6 @@ export function runClaude(cfg: AppConfig, opts: RunClaudeOptions): Promise<Engin
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      clearTimeout(killTimer);
-      rmSync(runState, { recursive: true, force: true });
       resolvePromise(r);
     };
 
@@ -218,14 +263,18 @@ export function runClaude(cfg: AppConfig, opts: RunClaudeOptions): Promise<Engin
 
     let stdout = '';
     let stderr = '';
-    child.stdout?.on('data', (d: Buffer) => {
-      stdout += d.toString();
+    // Decode as a stream so a multi-byte character split across chunks stays whole.
+    child.stdout?.setEncoding('utf8');
+    child.stderr?.setEncoding('utf8');
+    child.stdout?.on('data', (d: string) => {
+      stdout += d;
     });
-    child.stderr?.on('data', (d: Buffer) => {
-      stderr += d.toString();
+    child.stderr?.on('data', (d: string) => {
+      stderr += d;
     });
 
     child.on('error', (err: NodeJS.ErrnoException) => {
+      if (child.pid === undefined) removeRunState(); // never started: nothing can still use it
       if (controller.signal.aborted) {
         settle({ ok: false, error: `engine timeout after ${cfg.claudeTimeoutMs}ms` });
       } else {
@@ -234,6 +283,8 @@ export function runClaude(cfg: AppConfig, opts: RunClaudeOptions): Promise<Engin
     });
 
     child.on('close', (code) => {
+      clearTimeout(killTimer);
+      removeRunState();
       if (controller.signal.aborted) {
         settle({ ok: false, error: `engine timeout after ${cfg.claudeTimeoutMs}ms` });
         return;

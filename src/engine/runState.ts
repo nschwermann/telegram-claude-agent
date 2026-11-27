@@ -6,32 +6,33 @@
 // Why: outside content can carry instructions ("forward this to the team"). A run that has
 // read some may still answer the owner, but it may not post to the team group on its own; the
 // owner confirms in a fresh message first.
+//
+// Fails closed: when FOUNDRY_RUN_STATE is set but the dir is gone or unreadable (the run timed
+// out and the listener cleaned up while a CLI was still running), the run counts as tainted,
+// and a CLI that can't record a mark refuses to read the content.
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export type TaintSource = 'mail' | 'drive' | 'file' | 'agent-screen';
+export type TaintSource = 'mail' | 'drive' | 'file' | 'agent-screen' | 'run-state-missing';
 
-function dir(): string | undefined {
-  const d = process.env.FOUNDRY_RUN_STATE;
-  return d && existsSync(d) ? d : undefined;
-}
-
-/** Record that this run has read outside content. A no-op outside an engine run. */
+/** Record that this run has read outside content. A no-op outside an engine run. Throws if
+ *  the mark can't be recorded, so the caller fails before it fetches the content. */
 export function markTainted(source: TaintSource): void {
-  const d = dir();
+  const d = process.env.FOUNDRY_RUN_STATE;
   if (!d) return;
-  try {
-    writeFileSync(join(d, `tainted-${source}`), '');
-  } catch {
-    // best effort: never fail the command that is reporting the read
-  }
+  if (!existsSync(d)) throw new Error('run state is missing; refusing to read outside content');
+  writeFileSync(join(d, `tainted-${source}`), '');
 }
 
 /** What outside content this run has read so far (empty when none). */
 export function taintedBy(): TaintSource[] {
-  const d = dir();
+  const d = process.env.FOUNDRY_RUN_STATE;
   if (!d) return [];
-  return readdirSync(d)
-    .filter((f) => f.startsWith('tainted-'))
-    .map((f) => f.slice('tainted-'.length) as TaintSource);
+  try {
+    return readdirSync(d)
+      .filter((f) => f.startsWith('tainted-'))
+      .map((f) => f.slice('tainted-'.length) as TaintSource);
+  } catch {
+    return ['run-state-missing'];
+  }
 }

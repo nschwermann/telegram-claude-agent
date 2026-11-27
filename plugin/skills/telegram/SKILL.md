@@ -18,7 +18,8 @@ The CLI lives at an absolute path, filled in when `pnpm build` renders this plug
 __REPO_DIR__/bin/foundry-tg <command> [--flags]
 ```
 
-The same path is also available in the `$FOUNDRY_TG` environment variable.
+Always call it by that absolute path, as one command with quoted arguments. Anything else is
+blocked: `$FOUNDRY_TG`, pipes, redirects, `$(…)`, `;`/`&&`, and every other shell command.
 
 ## Commands
 

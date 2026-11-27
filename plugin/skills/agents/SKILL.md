@@ -15,8 +15,9 @@ __OWNER_CAP__ asking *you* about their agents.
 ```
 __REPO_DIR__/bin/foundry-agents <command> [--flags]
 ```
-(also `$FOUNDRY_AGENTS`). Each command prints one JSON line. The short names below are
-shorthand: **always invoke it by that full path**, since `foundry-agents` is not on PATH.
+Each command prints one JSON line. The short names below are
+shorthand: **always invoke it by that full path**, since `foundry-agents` is not on PATH
+(`$FOUNDRY_AGENTS`, pipes and redirects are blocked).
 
 ## Commands
 
