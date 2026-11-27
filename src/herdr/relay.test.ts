@@ -32,7 +32,7 @@ function agent(over: Partial<HerdrAgent> = {}): HerdrAgent {
     session: 'sess-1',
     name: null,
     title: 'Claude Code',
-    cwd: '/Users/n/Projects/acme/acme-game',
+    cwd: '/home/dev/projects/acme/acme-game',
     focused: false,
     ...over,
   };

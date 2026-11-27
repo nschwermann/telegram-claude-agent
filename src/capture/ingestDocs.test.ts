@@ -321,9 +321,9 @@ test('localCopyRef: a file inside the vault is a vault-relative link Obsidian ca
 });
 
 test('localCopyRef: a file outside the vault never exposes the host path', () => {
-  const ref = localCopyRef('/Users/someone/Vault', '/Users/someone/Projects/bot/data/downloads/FID1_x.pdf');
+  const ref = localCopyRef('/home/someone/Vault', '/home/someone/projects/bot/data/downloads/FID1_x.pdf');
   assert.equal(ref, "`DOWNLOAD_DIR/FID1_x.pdf` (on the bot's host)");
-  assert.ok(!ref.includes('/Users/'));
+  assert.ok(!ref.includes('/home/'));
 });
 
 test('localDateTime: an evening burst is dated by the local day, not UTC', () => {

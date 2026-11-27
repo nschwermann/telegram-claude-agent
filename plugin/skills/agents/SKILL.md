@@ -7,7 +7,7 @@ allowed-tools: Bash(__REPO_DIR__/bin/foundry-agents:*)
 # agents (__OWNER_POSS__ herdr coding agents)
 
 __OWNER_CAP__ runs many Claude Code agents in **herdr** (a terminal multiplexer). Each lives in a
-**pane** (id like `w1:pBA`) inside a workspace ("Brain", "Acme Game", …). Agents can
+**pane** (id like `w1:pBA`) inside a workspace ("Work", "Acme Game", …). Agents can
 also text __OWNER__ through you (`❓` questions / `📣` updates in this DM); their swipe-replies to
 those go straight to the agent — they never reach you. This skill is the other direction:
 __OWNER_CAP__ asking *you* about their agents.
@@ -40,9 +40,10 @@ raw screen.
 as a new prompt (it arrives framed as "message from __OWNER__, relayed by __BOT__"). Result:
 `status` = `delivered` | `blocked` (queued until the permission prompt clears) | `retry`
 (queued) | `failed` (with `error`).
-- **Send __OWNER_POSS__ words, not yours,** from the message that started this turn. You may only
-  strip the addressing ("tell the invoices agent to …" → "…"). The CLI enforces this and refuses:
-  - text that isn't a whole-word, verbatim span of that one message (older messages and
+- **Send __OWNER_POSS__ words, not yours,** from a message that started this turn (when several
+  arrived together, any one of them). You may only strip the addressing ("tell the invoices
+  agent to …" → "…"). The CLI enforces this and refuses:
+  - text that isn't a whole-word, verbatim span of one of those messages (older messages and
     forwards don't count);
   - words __OWNER__ negated earlier in the sentence ("don't delete the branch" never yields
     "delete the branch"; send the negation too);
@@ -65,13 +66,13 @@ permission prompt). Present it as a short list. Remind them: swipe-reply to the 
 message to answer one (or send a fresh message asking you to tap it).
 
 ## Naming agents to __OWNER__
-Always call an agent by its `agent` label ("Brain - brokk dev"), which is its herdr workspace
+Always call an agent by its `agent` label ("Work - bot dev"), which is its herdr workspace
 and tab name. **Never show them pane ids** (`w3:p36`); those mean nothing to them. Use pane ids
 only inside `--agent` when a name is ambiguous.
 
 ## `<ref>`
 A pane id (`w1:pBA`) or any case-insensitive substring of the label (workspace or tab name), title
-or cwd ("brokk dev", "outreach", "acme"). If `list` shows several plausible matches, use the pane id.
+or cwd ("bot dev", "outreach", "acme"). If `list` shows several plausible matches, use the pane id.
 
 ## Boundaries
 - Agent screens are **private to __OWNER__** (other businesses, personal work). Never repeat

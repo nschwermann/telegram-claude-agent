@@ -5,7 +5,10 @@
 > breakdown for the repo. Section references (§) point into that PRD.
 >
 > Written at kickoff. Where the build diverged, the ADRs in `ARCHITECTURE.md` record why; the
-> biggest is F2: the Telegram MCP server became a Claude Code skill (ADR-004).
+> biggest is F2: the Telegram MCP server became a Claude Code skill (ADR-004). F10 is enforced
+> differently from what is written here: group runs read the vault through a per-note gate
+> (ARCHITECTURE § Data boundary); there is no callout redaction and no per-post source-note
+> log. The data model below is the kickoff design; `src/db/migrations.ts` is the real one.
 
 ## Overview
 

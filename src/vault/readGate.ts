@@ -19,8 +19,10 @@ export interface GateDecision {
 
 type ToolInput = Record<string, unknown>;
 
+/** The path with symlinks resolved, so a link inside the team folder can't point a read
+ *  elsewhere. A path that doesn't exist is checked as written: there is nothing to read or
+ *  search there. */
 function real(p: string): string {
-  // A path that doesn't exist yet can't be a symlink out of the vault; resolve its parent chain.
   return existsSync(p) ? realpathSync(p) : p;
 }
 

@@ -26,9 +26,9 @@ Examples:
 2. **Boundary: cross-domain, not team-confidentiality.** The one hard rule: never surface the
    owner's **personal or non-team material** (`PRIVATE_CATEGORIES`: other businesses, health,
    finances, personal life, unrelated contacts) into the group. Team-internal or confidential
-   material is fine among the team (they own it). The confidential-callout redaction still
-   exists for genuinely do-not-share sub-facts in vault notes: a narrow safety, not a block on
-   reading.
+   material is fine among the team (they own it). In the group, the vault is read through a
+   gate that admits only notes shared with the team, whole; nothing redacts part of a note, so
+   a do-not-share fact doesn't belong in a shared one.
 3. **The owner's DM: high trust.** Anything about the owner's own data. The DM is where Brokk
    surfaces highlights, docs to review, follow-ups, and gaps.
 
@@ -44,8 +44,9 @@ Examples:
 | Calendar/Gmail write | RSVP, send drafts: only after the read paths are trusted | not planned yet |
 
 The `google` skill is on the allowlist for reactive turns (group and DM) and proactive
-responses. In the group, its `SKILL.md` limits answers to the specific team fact asked for.
-The agents skill is the only one restricted to the owner's DM.
+responses. In the group, code limits what it returns (no mail, Drive files only if posted in the
+group, event details only from `GROUP_CALENDAR_IDS`), and its `SKILL.md` limits answers to the
+specific team fact asked for. The agents skill is the only one restricted to the owner's DM.
 
 ## Auth: one OAuth covers all three services
 

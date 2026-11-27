@@ -1,5 +1,5 @@
 // Deterministically write a CaptureResult into the vault via the tested writer. This is
-// the SHADOW-MODE capture sink: it writes notes but NEVER posts to the channel.
+// the capture sink: it writes notes and never posts to the channel.
 //
 // The bot writes to ONLY two places (paths from the profile, src/profile.ts):
 //   1. Its daily log (VAULT_LOG_DIR) — its own activity timeline + an owner-facing review

@@ -17,15 +17,18 @@ notice when the engine should run and to relay text in and out.
   `download-file`, `send-message`, `send-animation`. Sibling skills: `google` (Calendar/Gmail/Drive,
   read-only) and `agents` (the herdr relay controls, owner's DM only).
 - **Engine:** **`claude -p`** (headless Claude Code CLI), working dir = the Obsidian vault, skills
-  loaded per run with `--plugin-dir`. Auth swappable via `CLAUDE_AUTH_MODE` (`subscription` default | `apikey`). **Haiku** for
+  loaded per run with `--plugin-dir`, the prompt written to its stdin (argv shows in `ps`). Auth swappable via `CLAUDE_AUTH_MODE` (`subscription` default | `apikey`). **Haiku** for
   triage/classification; escalate to a larger model only when posting or writing a substantive summary.
 - **State:** **better-sqlite3** — ingest checkpoint, processed-update dedup, a per-message handled
-  mark, post audit log (tagged with the engine run's id), doc cache, `review_items`. Schema in
-  `src/db/migrations.ts` (the original design is in `docs/PRD.md`, Data models).
+  mark, post audit log (tagged with the engine run's id), doc cache, chat sessions with their
+  taint, held group drafts, tap claims, the agent relay. Schema in `src/db/migrations.ts`
+  (forward-only; the unused `review_items` table and `posts.source_notes` column are left over
+  from the original design in `docs/PRD.md`, Data models).
 - **Vault writes:** direct local filesystem writes (the process runs on the machine where the
   iCloud-synced vault lives — no sync API). Frontmatter + `[[wikilinks]]` + callouts; append-or-create,
   stable filenames, never overwrite human edits.
-- **GIFs:** Giphy/Tenor search API → result URL → Telegram `sendAnimation`. No file hosting.
+- **GIFs:** `send-animation` takes a URL or a Telegram file_id (a run that read outside content
+  gets file_ids only). GIF search isn't built.
 
 ## Hosting / infrastructure
 
@@ -33,22 +36,49 @@ notice when the engine should run and to relay text in and out.
   decision (cost is the hard constraint). Accepted trade-off: **machine off ⇒ bot offline** (fine for v1).
 - **Keep-alive:** a macOS **`launchd`** agent (or `pm2`) restarts the listener on crash / at login. No
   cron — the proactive pass is an internal timer in the same process.
-- **Config & secrets:** `.env` (gitignored) — `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`,
-  `CLAUDE_AUTH_MODE`, `ANTHROPIC_API_KEY` (only if `apikey`), `GIPHY_API_KEY` / `TENOR_API_KEY`,
-  `PERSONALITY_LEVEL`, debounce params (idle ms, max-wait, msg cap), thresholds, caps, shadow + mute
-  flags, plus the deployment profile (owner, team, persona, vault layout; ADR-005). Commit
-  `.env.example` with placeholders only. The README has the full key table.
+- **Config & secrets:** `.env` (gitignored) — `TELEGRAM_BOT_TOKEN`, the chat ids,
+  `CLAUDE_AUTH_MODE`, `ANTHROPIC_API_KEY` (only if `apikey`), Google OAuth, debounce params (idle
+  ms, max-wait, msg cap), caps, shadow + mute flags, retention, plus the deployment profile
+  (owner, team, persona, vault layout; ADR-005). `src/env.ts` reads it from the checkout's root,
+  never the working directory; inside an engine run the skill CLIs read no file at all and get
+  exactly the environment the listener injects. Commit `.env.example` with placeholders only.
+  The README has the full key table.
 
 ## Data boundary (architectural invariant)
 
-Capture and sharing are **separate paths with different privileges**:
-- **Capture** (writing *into* the vault) may read broadly across the vault.
-- **Sharing** (posting *out* to the channel) is gated: an allowed-source resolver passes the engine
-  **only** in-scope notes (native under `<VAULT_TEAM_DIR>/` / `<VAULT_TEAM_KEY>: <VAULT_TEAM_VALUE>`, or adjacent
-  `<VAULT_SHARE_FLAG>: true`) and redacts confidential callouts. Every post logs its source notes.
+The engine's working directory is the owner's whole vault. What keeps the rest of it out of the
+team group:
 
-This split must be enforced in code before any live posting — see `CLAUDE.md` guardrails, source PRD §5A,
-and the Source Scope & Labeling Guidelines.
+- **Who may read what.** A note is shared with the team iff it is native (under
+  `<VAULT_TEAM_DIR>/`, or `<VAULT_TEAM_KEY>: <VAULT_TEAM_VALUE>`) or adjacent
+  (`<VAULT_SHARE_FLAG>: true`): `resolveShare` in `src/vault/sourceBoundary.ts`, deny by default.
+  A DM run reads everything. A run that answers the group (reactive or proactive) reads only
+  shared notes.
+- **The group read gate.** Every skills run gets a PreToolUse hook, `bin/foundry-boundary`
+  (`src/skill/boundary.ts`), through `--settings`. In a group run it checks each Read / Grep /
+  Glob with `src/vault/readGate.ts`: Read must resolve (symlinks followed) to a shared note
+  inside the vault, and searches must stay inside the team folder, with no pattern that climbs
+  out of it.
+- **The Bash gate.** Claude Code auto-allows read-only shell commands (`cat`, `grep -r`) inside
+  the working directory, which would walk around the read gate. So in every run, DM included,
+  the same hook lets Bash run only one of that run's allowlisted `bin/foundry-*` launchers, by
+  absolute path, with plain arguments (`src/engine/bashGate.ts`). Capture triage gets no tools
+  at all (`--tools ""`).
+- **Google in the group** (`src/google/`): no mail, Drive only for a file posted in the group,
+  event details only from `GROUP_CALENDAR_IDS` (busy blocks for the rest).
+- **Taint and held drafts.** A DM run that reads outside content (mail, Drive, a file, a
+  forward, the group's messages, an agent's screen, list or questions) is marked tainted, and
+  the mark is stored with its chat session, since the next turn resumes that context
+  (`src/engine/runState.ts`). A tainted DM run's group post is stored as a draft and shown to the
+  owner by the CLI; code posts that exact text only on an explicit "yes" in the next DM message
+  (`src/listener/groupDrafts.ts`). Tainted runs also lose link previews and URL animations.
+- **The prompt** (`src/engine/prompts.ts`) names `PRIVATE_CATEGORIES` as the one thing never to
+  bring into the group, and tells the model that team-internal and confidential material is fine
+  among the team.
+
+Not enforced: a shared note is shared whole, since nothing redacts part of it (a "confidential"
+callout, say); a clean DM run may post to the group, because that is the owner asking; and a
+post's audit row records its text, chat and run id, not the notes it drew on.
 
 ## Message handling and restarts
 
@@ -62,8 +92,8 @@ and the Source Scope & Labeling Guidelines.
 - **Reactive queue** (`src/listener/trigger.ts`): one queue and worker per chat. Chats run in
   parallel (at most one turn per allowlisted chat); within a chat, turns run in order because
   they share one `claude` session. Triggers that queue while a turn runs are answered by one
-  next turn, whose prompt lists every message id and which replies to the latest (a `tap` is bound
-  to the latest). One rate-limit token per engine run. MUTE and the rate cap drop a turn, and the
+  next turn, whose prompt lists every message id and which replies to the latest (a `tap` may
+  take words from any of the owner's messages in it, one tap per message). One rate-limit token per engine run. MUTE and the rate cap drop a turn, and the
   log names its message ids.
 - **One turn per chat** (`src/engine/session.ts`): `runInChatSession` holds a per-chat lock, so a
   proactive turn and a reactive turn never resume the same session at once.
@@ -78,7 +108,8 @@ and the Source Scope & Labeling Guidelines.
 - **At-least-once** (`messages.handled_at`, `messages.run_id`): a message is unhandled until the
   listener is done with it. A non-trigger is marked at once, a relayed reply or a consumed "yes"
   after its step, and a trigger when its turn is over (the run id is stored before the run). On
-  shutdown the running turn's child is killed and its messages stay unhandled. At startup,
+  shutdown the running turn's child is killed and its messages stay unhandled; a running triage
+  or proactive run is killed too, and the listener waits for both before closing the DB. At startup,
   `redrivePending` marks unhandled messages older than 10 minutes as handled without answering
   them (a long outage must not produce a flood of stale replies), marks those whose run already
   posted, and feeds the rest through dispatch again. Under launchd, the job's process group
@@ -87,6 +118,9 @@ and the Source Scope & Labeling Guidelines.
 - **Not re-driven:** capture. Its debounce buffer is in memory, so a restart drops the burst being
   collected (up to `DEBOUNCE_MAX_WAIT_MS` of group messages). The messages stay in the cache, and
   the engine still sees them through `get-new-messages`.
+- **Retention** (`src/listener/retention.ts`): off unless `MESSAGE_RETENTION_DAYS` is set. Then,
+  at startup and daily, `messages.raw` is nulled for older messages (a message without it counts
+  as forwarded) and older files under `DOWNLOAD_DIR` are deleted. The vault is never touched.
 - **Proactive day cap** (`src/capture/respond.ts`): counted from `posts` as proactive runs
   (`proactive-` run ids) that posted in the last 24 hours, so a SKIP or a failed run spends none
   of it and a restart doesn't reset it. The hourly engine budget is still in memory.
@@ -143,11 +177,14 @@ Record each significant choice as it's made. Format:
 - **Decision:** Ship the Telegram operations as a **skill** — a `foundry-tg` CLI (`src/skill/`) plus a
   `SKILL.md`, bundled as a plugin under `plugin/` and loaded per-invocation via `--plugin-dir`. The
   engine runs with `--permission-mode default` and a tight `--allowedTools` allowlist
-  (`Skill(telegram)` + `Bash(node <abs>/dist/skill/cli.js:*)`). Secrets reach the CLI via the
-  `claude -p` child env, never argv. The CLI reuses the listener's own config/db/telegram modules.
+  (`Skill(foundry-telegram:telegram)` + `Bash(<repo>/bin/foundry-tg:*)`, the launcher that pins
+  the listener's Node; the google and agents skills add their own pair when a run opts in).
+  Secrets reach the CLI via the `claude -p` child env, never argv. The CLI reuses the listener's
+  own config/db/telegram modules.
 - **Consequences:** Simpler (no server process, no mcp-config file), tighter security (in `-p` mode
-  unallowed tools are denied, so the engine's surface is exactly the Telegram CLI + vault file tools),
-  and equally reusable by Cowork (also Claude Code). The `get-new-messages` command reads the SQLite
+  unallowed tools are denied, so the engine's surface is the skill CLIs + vault file tools;
+  Claude Code still auto-allows read-only shell commands, which is why a PreToolUse hook gates
+  Bash, see Data boundary), and equally reusable by Cowork (also Claude Code). The `get-new-messages` command reads the SQLite
   cache — it must never call `getUpdates` (only the listener does), preserving the single-consumer
   invariant. Trade-off: the skill's `SKILL.md` and allowlist must name the CLI by the same
   absolute path. The allowlist derives it from the listener's cwd; the `SKILL.md` sources say
@@ -165,7 +202,7 @@ Record each significant choice as it's made. Format:
 - **Decision:** One `Profile` (`src/profile.ts`) read from `.env` with generic defaults:
   `OWNER_NAME`, `TEAM_NAME`, `BOT_NAME`, `BOT_PERSONA`, `PRIVATE_CATEGORIES`, and the vault
   layout (`VAULT_TEAM_DIR`, `VAULT_TEAM_KEY`/`VAULT_TEAM_VALUE`, `VAULT_SHARE_FLAG`,
-  `VAULT_INBOX_DIR`, `VAULT_LOG_DIR`, `VAULT_TASKS_DIR`, `VAULT_FOLLOWUPS_NOTE`). Functions that
+  `VAULT_INBOX_DIR`, `VAULT_LOG_DIR`, `VAULT_FOLLOWUPS_NOTE`). Functions that
   build text or paths take an optional profile (tests pin one); `SKILL.md` files use
   placeholders rendered at build time. The bot's @-handle is not configured: it comes from
   Telegram's `getMe` at startup.

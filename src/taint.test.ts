@@ -227,9 +227,10 @@ test('the owner’s yes posts exactly the stored draft to the group, once', asyn
 test('anything but an explicit yes discards the draft and passes the message on', async () => {
   const repos = freshRepos();
   const { confirm, sent } = confirmer(repos);
-  for (const msg of [dm('no, change the date first'), dm('yes', { forward: true })]) {
+  // Each message is built after its draft: one dated a second before the draft is ignored.
+  for (const msg of [() => dm('no, change the date first'), () => dm('yes', { forward: true })]) {
     const id = repos.groupDrafts.create({ dm_chat_id: OWNER, text: 'draft' });
-    assert.equal((await confirm([msg])).length, 1);
+    assert.equal((await confirm([msg()])).length, 1);
     assert.equal(repos.groupDrafts.get(id)!.status, 'discarded');
   }
   assert.equal(sent.length, 0);

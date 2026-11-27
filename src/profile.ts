@@ -4,7 +4,7 @@
 // the F10 share gate never hard-code one deployment's people, team or folders.
 //
 // Deliberately free of side effects (no dotenv import): entry points load .env through
-// config.ts, and the skill CLIs inherit these variables from the listener's environment.
+// src/env.ts, and the skill CLIs inherit these variables from the listener's environment.
 
 export interface VaultLayout {
   /** Team folder (vault-relative). Notes under it are natively shareable with the group. */

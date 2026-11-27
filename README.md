@@ -42,7 +42,8 @@ Key design choices (full log in [`docs/DECISIONS.md`](docs/DECISIONS.md), ADRs i
   subscription by default. Auth is swappable via `CLAUDE_AUTH_MODE`; Haiku handles triage and a
   larger model writes replies. Each run loads none of the host's Claude settings, CLAUDE.md files
   or skills (`--setting-sources ""`), gets only `Bash, Read, Glob, Grep, Skill`, and its
-  `--allowedTools` lists only the skill CLIs that run may use.
+  `--allowedTools` lists only the skill CLIs that run may use. The prompt goes in on stdin, not
+  argv.
 - **The listener owns the Telegram offset** in SQLite. A batch's ingest and checkpoint advance
   happen in one transaction, so a crash between fetch and commit loses no message and a replayed
   update is stored once.
@@ -58,8 +59,9 @@ Key design choices (full log in [`docs/DECISIONS.md`](docs/DECISIONS.md), ADRs i
   notes the deny-by-default resolver (`src/vault/sourceBoundary.ts`) calls shareable, and keeps
   Grep/Glob inside the team folder. In every run, DM included, the same hook lets Bash run only
   one skill CLI by its absolute path with plain arguments, so `cat`, `grep -r`, pipes and
-  redirects never reach the vault (`src/engine/bashGate.ts`). Group runs can't search mail, can't see the DM's messages,
-  and passive capture never reads the DM. See [Security model](#security-model).
+  redirects never reach the vault (`src/engine/bashGate.ts`). Group runs can't search mail, can't
+  see the DM's messages, and passive capture never reads the DM. A shareable note is shared
+  whole: nothing redacts part of it. See [Security model](#security-model).
 - **Identity is configuration** (ADR-005). `src/profile.ts` reads the owner, team, persona and
   vault layout from `.env`; `SKILL.md` files get the same values at build time.
 - **Pinned Node.** better-sqlite3 is a native module, so every CLI runs through
@@ -70,16 +72,18 @@ Key design choices (full log in [`docs/DECISIONS.md`](docs/DECISIONS.md), ADRs i
 ```
 src/
   listener/   long-poll loop, dispatch + restart re-drive, per-chat reactive queue, debounce,
-              agent-reply router + retry worker
-  engine/     claude -p wrapper, prompts/persona, per-chat sessions, rate limit, SKIP guard
+              agent-reply router + retry worker, held group drafts, retention
+  engine/     claude -p wrapper, prompts/persona, per-chat sessions, run state (taint), Bash gate,
+              rate limit, SKIP guard
   capture/    triage → vault writes, proactive responses
   documents/  download + text extraction
-  vault/      never-overwrite writer, data-boundary resolver
+  vault/      never-overwrite writer, data-boundary resolver, group read gate
   herdr/      herdr CLI client + relay core (delivery, labels, matching)
   agent/      `brokk` CLI used by herdr agents
   skill/      engine-facing CLIs (telegram, google, agents)
   db/         schema migrations (forward-only) + repos
   profile.ts  the deployment's identity + vault layout, from .env
+  env.ts      loads this checkout's .env (never the working directory's)
 plugin/       Claude Code plugin sources (telegram, google, agents skills); `pnpm build` renders
               them into dist/plugin with this checkout's path and your profile filled in
 skills/       user-level skill for agents (brokk-text), rendered into dist/skills the same way
@@ -136,8 +140,9 @@ DM's id (positive; it equals your Telegram user id) in `TELEGRAM_DM_CHAT_ID`.
 
 Set at least `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` and `VAULT_PATH`, and the identity keys
 (`OWNER_NAME`, `TEAM_NAME`) so the prompts talk about you, not "the owner". Every key is in the
-[configuration table](#configuration) below. `.env` is gitignored; secrets reach skill
-subprocesses through the environment, never argv.
+[configuration table](#configuration) below. `.env` is gitignored and read from the checkout's
+root, whatever the working directory; secrets reach skill subprocesses through the environment,
+never argv.
 
 ### 5. Point it at your vault
 
@@ -146,12 +151,13 @@ The engine runs with `VAULT_PATH` as its working directory. What the bot reads a
 | | Path (vault-relative; defaults shown for `TEAM_NAME=Team`) | Behaviour |
 |---|---|---|
 | Writes | `VAULT_INBOX_DIR` = `Team/Foundry Bot/Inbox/YYYY-MM-DD--<slug>.md` | One note per finding or ingested document. Create-only: same-day collisions get a `-2` suffix. Frontmatter: `type`, `area`, `<VAULT_TEAM_KEY>: <VAULT_TEAM_VALUE>`, `created`, `status: unprocessed`, `source_msgs`, `tags`. |
-| Writes | `VAULT_LOG_DIR` = `Team/Foundry Bot/Foreman's Log/YYYY-MM-DD.md` | The bot's daily log: `## Activity`, `## For <OWNER_NAME> — review queue`, `## Digest`. Sections only ever gain lines. |
+| Writes | `VAULT_LOG_DIR` = `Team/Foundry Bot/Foreman's Log/YYYY-MM-DD.md` | The bot's daily log: `## Activity`, `## For <OWNER_NAME> — review queue`, and an empty `## Digest` (reserved; no digest is written yet). Sections only ever gain lines. |
 | Names | `VAULT_FOLLOWUPS_NOTE` = `Follow-ups.md` | Mentioned in follow-up entries for a curator to register them; never written by the bot. |
 | Sharing scheme | `VAULT_TEAM_DIR` = `Team/`, `VAULT_TEAM_KEY: VAULT_TEAM_VALUE` = `team: Team`, `VAULT_SHARE_FLAG` = `team_share` | Which notes count as the team's (shareable with the group): see the F10 resolver and `docs/VAULT-HOME.md`. |
 
 Folders are created on first write. Downloaded files go to `DOWNLOAD_DIR` (outside the vault by
-default), and state lives in `FOUNDRY_DB_PATH`. The Inbox is meant to be processed by a curator
+default), and state lives in `FOUNDRY_DB_PATH`; both are kept forever unless you set
+`MESSAGE_RETENTION_DAYS`. The Inbox is meant to be processed by a curator
 (a person, or a scheduled Claude agent); the bot never edits organized notes. To preview what
 capture would write, without touching your vault: `pnpm build && pnpm capture:dryrun` (one Haiku
 call, written to a scratch folder).
@@ -297,6 +303,7 @@ talk to it. What stops a message, a shared file or an email from turning that in
 | A group member reads your private notes | Group runs: Read gated to shareable notes, searches confined to the team folder (`src/vault/readGate.ts`) |
 | The engine reads or runs anything through the shell | Every run: Bash may only call that run's skill CLIs, one command by absolute path with plain arguments; no pipes, redirects, `$VAR`, `$(…)`, globs or chained commands (`src/engine/bashGate.ts`) |
 | Group text or a shared file steers capture triage | The classifier runs with no tools, skills, plugin or MCP (`--tools ""`), so it can only return JSON |
+| Group text plants a script in a team-shareable note | Quoted messages, file names and the model's text are escaped, so no code span, `dataviewjs` fence or `$=` query forms (Obsidian runs those) |
 | A group member searches your mail | `mail-search` works only in a DM run |
 | A group member reads your calendar | Group runs get event titles and attendees only from `GROUP_CALENDAR_IDS`; other calendars give merged busy blocks, and `cal-find` doesn't search them |
 | A group member reads any Drive file you can open | Group runs open only a Drive file whose link or id was posted in the group |
@@ -305,17 +312,25 @@ talk to it. What stops a message, a shared file or an email from turning that in
 | A tainted DM run posts to the group | `send-message --to group` stores the exact text and the CLI itself shows it to you; code posts that text only if your next DM message is an explicit "yes" within 15 minutes. Anything else discards it (`src/listener/groupDrafts.ts`) |
 | A tainted run leaks data in a URL Telegram fetches | Its sends have link previews off, and `send-animation` takes only a file_id |
 | A retried send posts twice | Sends retry only a refused connection or a 429, never once Telegram may have the message |
-| The engine taps an agent with words you didn't say | `tap` takes words only from the DM message that started the run (not a forward): a whole-word span, not negated earlier in its sentence, and a single word only when it is your whole message. One tap per message, and none in a turn that has read outside content (`src/herdr/ownerWords.ts`) |
+| The engine taps an agent with words you didn't say | `tap` takes words only from the DM messages that started the run (not a forward): a whole-word span, not negated earlier in its sentence, and a single word only when it is your whole message. One tap per message, and none in a turn that has read outside content (`src/herdr/ownerWords.ts`) |
 | The host's Claude settings widen the engine | `--setting-sources ""` and a fixed `--tools` list |
+| Another local user or a file in the vault sees or sets the engine's input | The prompt goes to `claude -p` on stdin, not argv (`ps` shows argv). The skill CLIs, which run in the vault, never read a `.env` there |
 | A shared file writes or reads outside its temp dir | Drive names never become paths; zips with symlinks, `..` entries, >2000 entries or >200 MB unpacked are refused; nested zips aren't opened |
 | A download lands anywhere | `download-file --dest` must be a subfolder of `DOWNLOAD_DIR` |
 | Local data is readable by other users | DB, download and log directories are owner-only |
 
-Residual risk: a DM run that has read outside content can still *answer you* with whatever that
-content says, and calendar invites (event titles) are not treated as outside content. A tap in a
-session that read outside content on an *earlier* turn is allowed (it is bound to your fresh
-message's words), but that content is still in context and could steer which agent the engine
-picks.
+Residual risk:
+
+- A DM run that has read outside content can still *answer you* with whatever that content
+  says, and calendar invites (event titles) are not treated as outside content.
+- A tap in a session that read outside content on an *earlier* turn is allowed (it is bound to
+  your fresh message's words), but that content is still in context and could steer which agent
+  the engine picks.
+- A shareable note is shared whole: a "confidential" callout inside it is not redacted, and the
+  prompt tells the model team-internal material is fine in the group. Keep what the team must not
+  see out of shared notes.
+- A DM run that hasn't read outside content may post to the group directly (you asked it to),
+  and it reads the whole vault. The audit trail records what was sent, not which notes it drew on.
 
 ## Docs
 

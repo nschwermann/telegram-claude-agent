@@ -20,7 +20,7 @@ const sample = [
   { from: 'jordan', ts: 1782860120, text: 'I shared the draft deck here: https://drive.google.com/file/d/abc123/view' },
   { from: 'alex', ts: 1782860180, text: 'Decision: we demo the live sandbox, not slides. Sam, can you prep it by Thursday EOD?' },
   { from: 'jordan', ts: 1782860240, text: 'Open question — do we loop in Robin Hayes on this or keep it internal for now?' },
-  { from: 'alex', ts: 1782860300, text: '@ForemanBrokkBot can you review the deck and send me your feedback before the July 8 meeting?' },
+  { from: 'alex', ts: 1782860300, text: '@brokk_bot can you review the deck and send me your feedback before the July 8 meeting?' },
 ];
 
 console.log(`Scratch vault: ${scratch}\n`);

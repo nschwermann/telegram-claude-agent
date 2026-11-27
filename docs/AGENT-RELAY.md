@@ -31,9 +31,10 @@ The owner: "what's the invoices agent doing?" ──► Brokk engine (DM turn) �
   run's target chat is the DM.
 - **Routing is by swipe-reply.** A reply to a ❓/📣 message goes to that agent and never reaches
   Brokk's engine. Everything else goes to Brokk as before, and Brokk uses `tap` when the owner names an
-  agent. Tap text must be the owner's own words from the message that started the turn, one tap
-  per message, and never in a turn that has peeked, listed or read other outside content; the
-  CLI enforces it (`src/herdr/ownerWords.ts`, `src/skill/agents.ts`).
+  agent. Tap text must be the owner's own words from a message that started the turn (several,
+  when they queued behind a running turn), one tap per message, and never in a turn that has
+  peeked, listed or read other outside content; the CLI enforces it (`src/herdr/ownerWords.ts`,
+  `src/skill/agents.ts`).
 - **No double-typing.** `claim()` moves a delivery to `sending` atomically. A claim older than
   2 min counts as abandoned.
 - **Blocked panes queue.** An agent at a permission prompt can't take input. The delivery stays
@@ -44,8 +45,9 @@ The owner: "what's the invoices agent doing?" ──► Brokk engine (DM turn) �
 - **Pane text is one line.** herdr submits multi-line text as a bracketed paste. Claude Code
   then wraps it in `<pasted_content>`, which it treats as material, not the user speaking.
   `oneLine()` joins line breaks with ` ↵ ` (verified live 2026-11-25).
-- **Not the `posts` table.** `session.ts` counts `posts` rows to tell whether an engine turn
-  spoke. An agent texting mid-turn would make the count look like a send.
+- **Not the `posts` table.** `posts` is the bot's own speech: `session.ts` counts a run's
+  `posts` rows (by run id) to tell whether that engine turn spoke, and the audit trail is about
+  what Brokk said. Agent texts live in `agent_messages`.
 - **Node ABI.** Every CLI (`bin/brokk`, `bin/foundry-tg`, `bin/foundry-google`,
   `bin/foundry-agents`) runs through `bin/pinned-node.sh`, never `node` on PATH. claude -p's
   Bash tool uses a login shell, and on the original host `~/.zprofile` put another tool's

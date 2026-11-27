@@ -1,13 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import {
-  hasConfidentialCallout,
-  parseFrontmatter,
-  prepareForSharing,
-  redactConfidential,
-  resolveShare,
-  type ShareScope,
-} from './sourceBoundary.js';
+import { parseFrontmatter, resolveShare, type ShareScope } from './sourceBoundary.js';
 
 const VAULT = '/vault';
 /** The generic defaults (TEAM_NAME=Team), passed explicitly so a local .env can't change them. */
@@ -74,51 +67,4 @@ test('resolveShare: a false share flag is not shareable', () => {
 test('resolveShare: a folder merely containing the words is not native', () => {
   const d = resolveShare(VAULT, 'Archive/Team backup notes.md', {}, SCOPE);
   assert.equal(d.shareable, false);
-});
-
-test('hasConfidentialCallout detects warning/confidential callouts', () => {
-  assert.equal(hasConfidentialCallout('> [!warning] Confidential\n> secret'), true);
-  assert.equal(hasConfidentialCallout('> [!danger] Do not share\n> x'), true);
-  assert.equal(hasConfidentialCallout('> [!note] Just a note\n> fine'), false);
-  assert.equal(hasConfidentialCallout('plain text'), false);
-});
-
-test('redactConfidential strips the callout block but keeps surrounding content', () => {
-  const input = [
-    '# Deal',
-    'Public summary line.',
-    '> [!warning] Confidential',
-    '> The investor is Riley Vance.',
-    '> Do not repeat.',
-    '',
-    'More public content.',
-  ].join('\n');
-  const out = redactConfidential(input);
-  assert.ok(!out.includes('Vance'), 'secret removed');
-  assert.ok(out.includes('Public summary line.'), 'public kept');
-  assert.ok(out.includes('More public content.'), 'trailing public kept');
-  assert.ok(out.includes('[redacted: confidential]'), 'redaction marker present');
-});
-
-test('prepareForSharing: in-scope note with a confidential callout is shareable but redacted', () => {
-  const content = [
-    '---',
-    'team_share: true',
-    '---',
-    '# Northwind Bank',
-    'API lead progressing.',
-    '> [!warning] Confidential',
-    '> Investor identity: REDACT ME',
-  ].join('\n');
-  const p = prepareForSharing(VAULT, 'People/Dana Reyes.md', content, SCOPE);
-  assert.equal(p.shareable, true);
-  assert.equal(p.hadConfidential, true);
-  assert.ok(!p.redacted.includes('REDACT ME'));
-  assert.ok(p.redacted.includes('API lead progressing.'));
-});
-
-test('prepareForSharing: out-of-scope note is not shareable', () => {
-  const p = prepareForSharing(VAULT, 'Health/weigh-ins.md', '# Weight\n(private)', SCOPE);
-  assert.equal(p.shareable, false);
-  assert.equal(p.reason, 'denied:out-of-scope');
 });

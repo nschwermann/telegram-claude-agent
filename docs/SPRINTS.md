@@ -13,7 +13,7 @@ hand a scoped prompt to `claude -p`. No capture/posting logic. **Shipped** (+ a 
 path, see below).
 
 Phase 0 — setup & access:
-- [x] Bot created via @BotFather (`@ForemanBrokkBot`); token obtained; avatar (`assets/avatar.png`) + About/Description (`assets/bot-copy.md`) set.
+- [x] Bot created via @BotFather; token obtained; avatar (`assets/avatar.png`) + About/Description (`assets/bot-copy.md`) set.
 - [x] Bot added to team group; `TELEGRAM_CHAT_ID` captured (`<GROUP_CHAT_ID>`); group-adds disabled in BotFather. Privacy mode: still ON — disable/admin for full passive capture in Sprint 2.
 - [x] `claude -p` verified working headless on subscription (via muted engine dry run).
 - [x] `.env` + zod config schema; `.env.example` committed.
@@ -33,18 +33,19 @@ source boundary enforced — but posts nothing proactively.
 
 Built + unit-tested on branch `sprint-2-capture`, then wired into the listener behind
 `CAPTURE_ENABLED` (off by default):
-- [x] **(2.6) Source-boundary resolver** (`src/vault/sourceBoundary.ts`): native (team folder / team frontmatter) + adjacent (`<VAULT_SHARE_FLAG>`), deny-by-default, confidential-callout redaction. 13 tests. **Must gate any posting.**
-- [x] Vault writers (`src/vault/writer.ts`): Foreman's Log daily note + sections, action-item `#task` notes, append-or-create / never-overwrite. 8 tests.
+- [x] **(2.6) Source-boundary resolver** (`src/vault/sourceBoundary.ts`): native (team folder / team frontmatter) + adjacent (`<VAULT_SHARE_FLAG>`), deny-by-default. Since 2026-11-25 it gates every read in a group run (`src/vault/readGate.ts`). The callout redaction built alongside it was never wired and was removed.
+- [x] Vault writers (`src/vault/writer.ts`): Foreman's Log daily note + sections, Inbox entries, append-or-create / never-overwrite.
 - [x] Debounce-on-lull trigger (`src/listener/debounce.ts`): idle + max-wait + msg-cap. 8 tests.
 - [x] Engine classification (`src/capture/classify.ts`): engine returns JSON only; defensive parse. Vault-write orchestration (`src/capture/writeCapture.ts`) + shadow-mode pipeline (`src/capture/pipeline.ts`). 7 tests.
 
 Follow-ups:
-- [x] **Wire** the debouncer + capture pipeline into the listener loop (feed group messages → debounce → classify → write), gated by `SHADOW_MODE`.
+- [x] **Wire** the debouncer + capture pipeline into the listener loop (feed group messages → debounce → classify → write), behind `CAPTURE_ENABLED`.
 - [ ] Disable Telegram privacy mode (or make admin) so the bot sees all messages for passive capture.
 - [ ] The owner reviews capture quality + vault-write locations on real traffic before flipping on.
 - [ ] `_Index` roll-up of the review queue; decision appends routed to the right canonical note.
 - [ ] Slash commands `/digest`, `/mute`, `/capture`.
-- [ ] Wire the source-boundary resolver into the (future) posting path + record source notes in the `posts` audit log.
+- [x] Gate what group runs can read with the source-boundary resolver (`src/vault/readGate.ts`).
+- [ ] Record the source notes behind each post in the `posts` audit log (`posts.source_notes` exists, unwritten).
 
 ## Sprint 3 — Document analysis + connected services (PRD Phase 3)
 
@@ -56,7 +57,7 @@ Follow-ups:
       (`src/documents/ingest.ts`). Extraction is mechanical, ahead of the engine.
 - [x] PDF / DOCX / PPTX / ZIP / text extraction (`src/documents/extract.ts`).
 - [x] Google Drive read (links + shared docs): `drive-resolve` / `drive-read` in the `google` skill.
-- [x] Google Calendar + Gmail read (`cal-agenda`, `cal-find`, `mail-search`), DM turns only.
+- [x] Google Calendar + Gmail read (`cal-agenda`, `cal-find`, `mail-search`). Mail is DM-only; group runs see event details only from `GROUP_CALENDAR_IDS`.
 - [ ] Proactive DM nudges to the owner for things needing their eyes. (Partial: the persona tells the
       engine to DM them highlights of ingested docs; there is no separate nudge pass.)
 
@@ -77,7 +78,7 @@ Follow-ups:
       vetoes with `SKIP`; shadow mode, `MUTE` and a per-day cap gate it (`src/capture/respond.ts`).
 - [ ] Insight/question generation + confidence scoring + guardrail checks (§5 incl. source boundary);
       escalate from Haiku to a larger model only when posting.
-- [ ] Personality layer: persona prompt + `PERSONALITY_LEVEL` dial; GIF tool (Giphy/Tenor →
+- [ ] Personality layer: persona prompt + a personality dial; GIF search (Giphy/Tenor →
       `sendAnimation`); humor/GIFs share the per-day caps.
 - [ ] `send_message` posting with rate/per-day caps + back-off on recent human activity.
 - [ ] Audit log of every post with reasoning + source notes.

@@ -1,7 +1,9 @@
 # The bot's vault home and the team knowledge base
 
-**Status:** design agreed 2026-07-01. Inbox staging is built (`src/capture/writeCapture.ts`);
-the F10-gated `vault` read skill is not built yet.
+**Status:** design agreed 2026-07-01. Inbox staging is built (`src/capture/writeCapture.ts`), and
+so is the F10 read gate: a group run's Read / Grep / Glob reach only notes shared with the team
+(`src/vault/readGate.ts`). The `vault` skill below (wikilink resolution, scoped search) is not
+built yet.
 
 The bot runs inside the owner's Obsidian vault (`VAULT_PATH`). That vault usually holds much
 more than the team's material: other businesses, personal notes, health, finances. This doc is
@@ -17,12 +19,13 @@ leaks the rest. Folder and frontmatter names below are the configurable ones fro
   (`team_share: true`). The predicate is coded and tested in `src/vault/sourceBoundary.ts`.
 - The team folder is the bot's **write home**. In-scope notes elsewhere (a person note tagged
   for the team, say) are readable via wikilink. Everything else is **hard-denied** for sharing.
-- Enforcement belongs in code, not in the prompt: a `vault` skill that reuses the F10 resolver.
+- Enforcement belongs in code, not in the prompt. Today that is a PreToolUse hook on the
+  engine's own Read / Grep / Glob in group runs, plus a Bash gate in every run (see
+  ARCHITECTURE § Data boundary). A note is shared whole: nothing redacts part of it.
 
 ## The `vault` skill (planned, read-only first)
 
-A `foundry-vault` CLI, F10-gated on every call (`prepareForSharing` / `resolveShare`, plus
-confidential-callout redaction):
+A `foundry-vault` CLI, F10-gated on every call (`resolveShare`):
 
 - `vault-read --note "<vault-relative path>"` → `{ok, path, frontmatter, text}` or
   `{ok:false, reason:'denied'|'not_found'}`.
@@ -31,9 +34,9 @@ confidential-callout redaction):
 - `vault-search --q "northwind" [--limit]` → search **within the in-scope set only**; returns
   note paths + snippets.
 
-The CLI has filesystem access, so **the CLI is the trusted gate** (as `send-message` pins the
-chat): it checks F10 before returning content. Wiring it means also taking raw file tools away
-from the engine.
+The CLI has filesystem access, so **the CLI is the trusted gate**: it checks F10 before returning
+content. What it would add over today's read gate is resolution and search scoped to the shared
+set across the whole vault, where today a group run's searches stay inside the team folder.
 
 ## Write model: two tiers (the bot stages, a curator integrates)
 
@@ -81,7 +84,8 @@ names to Telegram handles from one source of truth via the vault skill.
 ## Phasing
 
 1. Version history for the vault (outside this repo).
-2. `vault` read skill (read + resolve + search, F10-gated) + tests; add it to the allowlist.
+2. F10 read gate for group runs (**done**: `src/vault/readGate.ts`). Next, the `vault` skill
+   (resolve + scoped search) + tests; add it to the allowlist.
 3. Inbox staging (**done**: capture writes Inbox entries + the daily log, never organized notes).
 4. The curator agent: integrate the Inbox, tidy wikilinks, surface gaps.
 5. Roster: handles on people notes; resolve names ↔ handles.

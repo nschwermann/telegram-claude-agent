@@ -222,7 +222,7 @@ export function makeCaptureHandler(deps: CaptureDeps) {
 
     log.info(
       { notes: notesWritten.length, actions: result.actions.length, docs: ingested.length, wroteAnything },
-      'capture written (shadow mode — nothing posted)',
+      'capture written',
     );
   };
 }

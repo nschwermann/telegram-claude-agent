@@ -51,7 +51,7 @@ export function formatTapForPane(text: string, profile: Profile = getProfile()):
 }
 
 /** Human label for a pane, as the owner sees it in herdr: "<workspace> - <tab name>", e.g.
- *  "Brain - brokk dev". When several agents share the tab, the agent's own name / session
+ *  "Work - bot dev". When several agents share the tab, the agent's own name / session
  *  title is appended to tell them apart. Pane ids (w3:p36) mean nothing to them. */
 export function agentLabel(
   agent: Pick<HerdrAgent, 'paneId' | 'workspaceId' | 'tabId' | 'title' | 'name' | 'cwd'>,

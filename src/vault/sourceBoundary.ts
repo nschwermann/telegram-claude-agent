@@ -1,17 +1,18 @@
 // F10 — the source boundary (PRD §5A / Source Scope & Labeling Guidelines).
 //
-// The engine can READ the whole vault, but may only SHARE the team's material to the
-// channel. This module is the deny-by-default resolver that decides, per note, whether it
-// is an allowed source for a channel post, and strips confidential callouts.
+// The engine can READ the whole vault in the owner's DM, but a run answering the team group may
+// only read the team's material. This module is the deny-by-default predicate that decides, per
+// note, whether it is shared with the team. The group read gate (src/vault/readGate.ts, run as a
+// PreToolUse hook by src/skill/boundary.ts) asks it before every Read.
 //
 // A note is shareable iff (names come from the profile; defaults in parentheses):
 //   1. Native  — under VAULT_TEAM_DIR (`<TEAM_NAME>/`), OR frontmatter
 //      `<VAULT_TEAM_KEY>: <VAULT_TEAM_VALUE>` (`team: <TEAM_NAME>`); OR
 //   2. Adjacent — frontmatter `<VAULT_SHARE_FLAG>: true` (`team_share: true`).
-// Everything else is read-allowed, share-denied.
+// Everything else is read-allowed in the DM, denied in the group.
 //
-// Confidential carve-out (applies even to in-scope notes): never reproduce content inside a
-// `> [!warning] Confidential` / "do not share" callout.
+// The decision is per note: a shareable note is readable whole. Nothing redacts parts of it (a
+// "confidential" callout, say), so material the team must not see doesn't belong in a shared note.
 import { relative } from 'node:path';
 import { getProfile, type VaultLayout } from '../profile.js';
 
@@ -81,67 +82,4 @@ export function resolveShare(
     return { shareable: true, reason: 'adjacent:share_flag' };
   }
   return { shareable: false, reason: 'denied:out-of-scope' };
-}
-
-// Matches a callout whose type/title marks it confidential or do-not-share.
-const CONFIDENTIAL_HEADER = /^>\s*\[!(warning|confidential|danger|caution)\][^\n]*$/i;
-const DO_NOT_SHARE_HINT = /(confidential|do not share|do-not-share|private)/i;
-
-/** True if the note contains a confidential / do-not-share callout block. */
-export function hasConfidentialCallout(content: string): boolean {
-  const lines = content.split(/\r?\n/);
-  for (const line of lines) {
-    if (CONFIDENTIAL_HEADER.test(line) && DO_NOT_SHARE_HINT.test(line)) return true;
-  }
-  return false;
-}
-
-/** Remove confidential callout blocks (the header line + following contiguous `>` lines),
- *  so their content is never reproduced downstream. */
-export function redactConfidential(content: string): string {
-  const lines = content.split(/\r?\n/);
-  const out: string[] = [];
-  let skipping = false;
-  for (const line of lines) {
-    if (skipping) {
-      // callout continues while the line is a blockquote (`>`), else the block ended.
-      if (/^>/.test(line)) continue;
-      skipping = false;
-    }
-    if (CONFIDENTIAL_HEADER.test(line) && DO_NOT_SHARE_HINT.test(line)) {
-      out.push('> [redacted: confidential]');
-      skipping = true;
-      continue;
-    }
-    out.push(line);
-  }
-  return out.join('\n');
-}
-
-export interface PreparedSource {
-  shareable: boolean;
-  reason: ShareReason;
-  /** Content with confidential callouts redacted (only meaningful when shareable). */
-  redacted: string;
-  hadConfidential: boolean;
-}
-
-/** One-call gate for the posting path: resolve share eligibility AND redact confidential
- *  callouts. Pass only `shareable` notes' `redacted` content to the engine when composing
- *  a post. */
-export function prepareForSharing(
-  vaultRoot: string,
-  notePath: string,
-  content: string,
-  scope: ShareScope = getProfile().vault,
-): PreparedSource {
-  const meta = parseFrontmatter(content);
-  const decision = resolveShare(vaultRoot, notePath, meta, scope);
-  const hadConfidential = hasConfidentialCallout(content);
-  return {
-    shareable: decision.shareable,
-    reason: decision.reason,
-    redacted: hadConfidential ? redactConfidential(content) : content,
-    hadConfidential,
-  };
 }

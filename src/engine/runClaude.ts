@@ -219,7 +219,8 @@ function buildEnv(
   // Secrets/paths the telegram skill child inherits (Invariant B — never on argv).
   env.TELEGRAM_BOT_TOKEN = cfg.telegramBotToken;
   env.TELEGRAM_CHAT_ID = String(cfg.telegramChatId);
-  // Per-run send destination (fixed here; the model cannot choose it) + the allowlist.
+  // The run's default send destination + the allowlist. `--to` may pick another allowlisted
+  // chat; the skill checks it against the allowlist and the run's taint (src/skill/context.ts).
   env.TELEGRAM_TARGET_CHAT = String(targetChatId ?? cfg.telegramChatId);
   env.TELEGRAM_ALLOWED_CHATS = cfg.allowedChatIds.join(',');
   if (cfg.telegramDmChatId !== undefined) env.TELEGRAM_DM_CHAT = String(cfg.telegramDmChatId);
