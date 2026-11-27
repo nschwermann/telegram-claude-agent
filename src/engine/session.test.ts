@@ -98,3 +98,14 @@ test('the second turn on a chat resumes the session the first one stored', async
   assert.equal(first!.resume, null);
   assert.match(second!.resume ?? '', /^fresh-/, 'not a second fresh session racing the first');
 });
+
+test('the prompt reaches claude on stdin, never on argv (argv is visible in ps)', async () => {
+  const { turn, runs } = setup();
+  const secret = 'dm text: my bank PIN is 4321 — naïve ünïcode ✓';
+  await turn(`[say:ok] ${secret}`);
+  const [run] = runs();
+  assert.ok(run, 'the engine ran');
+  assert.ok(run.prompt.includes(secret), 'the whole prompt arrived on stdin, multi-byte characters intact');
+  assert.equal(run.argv.includes('PIN'), false, 'no prompt text in argv');
+  assert.ok((JSON.parse(run.argv) as string[]).includes('-p'));
+});

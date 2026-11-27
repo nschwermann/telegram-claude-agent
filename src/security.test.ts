@@ -316,3 +316,13 @@ test('the database file is owner-only', () => {
   openDb(p).close();
   assert.equal(statSync(p).mode & 0o777, 0o600);
 });
+
+test('buildArgs never puts the prompt on argv', () => {
+  for (const opts of [
+    { prompt: 'SECRET-PROMPT', targetChatId: 42, enableGoogle: true, enableAgents: true },
+    { prompt: 'SECRET-PROMPT', targetChatId: -100, resumeSessionId: 's' },
+    captureRunOptions(ENGINE_CFG, 'SECRET-PROMPT'),
+  ]) {
+    assert.equal(buildArgs(ENGINE_CFG, opts).some((a) => a.includes('SECRET-PROMPT')), false);
+  }
+});

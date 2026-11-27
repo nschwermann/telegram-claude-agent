@@ -1,6 +1,7 @@
 // Spawn the Claude Code CLI (`claude -p`) as the reasoning engine. The Telegram skill is
 // loaded per-invocation via --plugin-dir (so it never touches the owner's interactive
-// sessions). Secrets for the skill ride in the child ENV, never argv.
+// sessions). Secrets for the skill ride in the child ENV, and the prompt on its stdin: never
+// argv, which any local user can read with `ps`.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -120,11 +121,13 @@ export function engineRunSettings(hookPath: string, launchers: string[], group: 
   });
 }
 
+/** The `claude -p` argv for a run. The prompt is not in it: it carries chat and DM text, and
+ *  argv is visible to every local user in `ps`, so runClaude writes it to the child's stdin
+ *  (which `claude -p` reads when no prompt argument is given; checked against 2.1.332). */
 export function buildArgs(cfg: AppConfig, opts: RunClaudeOptions): string[] {
   if (opts.tools === 'none') {
     const args = [
       '-p',
-      opts.prompt,
       '--model',
       opts.model ?? cfg.claudeModelTriage,
       '--permission-mode',
@@ -163,7 +166,6 @@ export function buildArgs(cfg: AppConfig, opts: RunClaudeOptions): string[] {
 
   const args = [
     '-p',
-    opts.prompt,
     '--model',
     opts.model ?? cfg.claudeModelTriage,
     '--plugin-dir',
@@ -290,8 +292,12 @@ export function runClaude(cfg: AppConfig, opts: RunClaudeOptions): Promise<Engin
       cwd: cfg.vaultPath,
       env,
       signal: controller.signal,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['pipe', 'pipe', 'pipe'],
     });
+    // The prompt goes in on stdin, never argv (see buildArgs). A child that dies before reading
+    // it makes the write fail with EPIPE; the 'close' handler reports that run.
+    child.stdin?.on('error', (err) => log.debug({ err: err.message }, 'engine stdin closed early'));
+    child.stdin?.end(opts.prompt);
 
     // Escalate to SIGKILL if SIGTERM (from abort) doesn't land within 5s.
     controller.signal.addEventListener('abort', () => {

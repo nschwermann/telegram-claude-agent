@@ -8,7 +8,8 @@
 //   [fail]            exit 1 after doing the above (a timeout / crash after sending)
 //   [say:TEXT]        answer TEXT instead of SKIP
 // Every run appends a JSON line to the log: start/end time, resume id, run id, trigger id,
-// target chat, the prompt, and whether another run on the same chat was still going.
+// target chat, the prompt (read from stdin, as the real CLI does), its argv, and whether another
+// run on the same chat was still going.
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -22,6 +23,8 @@ export interface FakeRun {
   trigger: string | null;
   chat: string;
   prompt: string;
+  /** The argv the fake was started with, as JSON. */
+  argv: string;
   overlap: boolean;
 }
 
@@ -37,7 +40,10 @@ import { appendFileSync, existsSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 const args = process.argv.slice(2);
-const prompt = args[args.indexOf('-p') + 1] ?? '';
+let prompt = '';
+process.stdin.setEncoding('utf8');
+for await (const chunk of process.stdin) prompt += chunk; // runClaude writes the prompt to stdin
+const argv = JSON.stringify(args);
 const ri = args.indexOf('--resume');
 const resume = ri >= 0 ? args[ri + 1] : null;
 const env = process.env;
@@ -49,7 +55,7 @@ const start = Date.now();
 const done = (code, out, err) => {
   rmSync(busy, { force: true });
   appendFileSync(${JSON.stringify(log)}, JSON.stringify({ start, end: Date.now(), resume, runId: env.FOUNDRY_RUN_ID ?? null,
-    trigger: env.FOUNDRY_TRIGGER_MESSAGE_ID ?? null, chat, prompt, overlap }) + '\\n');
+    trigger: env.FOUNDRY_TRIGGER_MESSAGE_ID ?? null, chat, prompt, argv, overlap }) + '\\n');
   if (out) process.stdout.write(out);
   if (err) process.stderr.write(err);
   process.exit(code);

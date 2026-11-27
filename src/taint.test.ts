@@ -55,7 +55,8 @@ function fakeEngine() {
     [
       '#!/bin/sh',
       `printf '%s|%s\\n' "$(ls "$FOUNDRY_RUN_STATE" | tr '\\n' ' ')" "\${FOUNDRY_TRIGGER_MESSAGE_ID:-}" >> '${log}'`,
-      'case "$*" in *readmail*) : > "$FOUNDRY_RUN_STATE/tainted-mail" ;; esac',
+      'prompt="$(cat)"', // runClaude writes the prompt to stdin
+      'case "$prompt" in *readmail*) : > "$FOUNDRY_RUN_STATE/tainted-mail" ;; esac',
       'case "$*" in *--resume*) sid=resumed ;; *) sid=fresh ;; esac',
       `printf '{"type":"result","result":"SKIP","session_id":"%s"}' "$sid"`,
     ].join('\n'),
