@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { classifyBurst, extractJson, parseCaptureResult } from './classify.js';
-import { writeCaptureToVault } from './writeCapture.js';
+import { quoteMessage, writeCaptureToVault } from './writeCapture.js';
 import { getProfile } from '../profile.js';
 import { foremanLogPath, reviewQueueHeading } from '../vault/writer.js';
 
@@ -129,6 +129,34 @@ test('writeCaptureToVault: writes log, review items, and Inbox entries', () => {
     assert.ok(content.includes('source_msgs:'), 'provenance recorded');
     assert.ok(content.includes('Prep API demo'), 'finding body present');
     assert.ok(content.includes('> **alex:**'), 'source quote present');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('quoteMessage: every line of a multi-line message stays inside the quote', () => {
+  const q = quoteMessage('mallory', 'first line\n\n```dataviewjs\ndv.paragraph(1)\n```\nand `$= dv.current()`');
+  for (const line of q.split('\n')) assert.ok(line.startsWith('>'), `quoted: ${line}`);
+  assert.ok(q.startsWith('> **mallory:** first line'));
+  assert.ok(!/(^|[^\\])`/.test(q), 'no live backtick: no fence or inline query can form');
+});
+
+test('writeCaptureToVault: a multi-line source message cannot land as raw Markdown', () => {
+  const root = tmpVault();
+  try {
+    const r = writeCaptureToVault(
+      root,
+      { worthCapturing: true, summary: 's', decisions: ['d'], actions: [], docs: [], insights: [], questions: [], followups: [], respond: { warranted: false, why: '' } },
+      {
+        dateStr: '2026-06-30',
+        timeStr: '09:00',
+        sources: [{ from: 'mallory', ts: 1, text: 'hi\n```dataviewjs\ndv.paragraph(app.vault.getName())\n```' }],
+      },
+    );
+    const note = readFileSync(r.notesWritten.find((n) => n.kind === 'inbox')!.path, 'utf8');
+    const source = note.slice(note.indexOf('## Source') + '## Source'.length).trim();
+    for (const line of source.split('\n')) assert.ok(line.startsWith('>'), `quoted: ${line}`);
+    assert.ok(!note.includes('\n```dataviewjs'), 'no fence at the start of a line');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

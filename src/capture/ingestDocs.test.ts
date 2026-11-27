@@ -11,9 +11,9 @@ import type { Repos } from '../db/repos/index.js';
 import { RateLimiter } from '../engine/rateLimit.js';
 import type { BurstMessage } from '../engine/prompts.js';
 import { getProfile } from '../profile.js';
-import { foundryBotInboxDir } from '../vault/writer.js';
-import { makeCaptureHandler, type DocIngestor } from './pipeline.js';
-import { INBOX_DOC_MAX_CHARS, writeIngestedDocs, type IngestedDoc } from './writeCapture.js';
+import { foremanLogPath, foundryBotInboxDir } from '../vault/writer.js';
+import { localDateTime, makeCaptureHandler, type DocIngestor } from './pipeline.js';
+import { INBOX_DOC_MAX_CHARS, localCopyRef, writeIngestedDocs, type IngestedDoc } from './writeCapture.js';
 
 function tmpVault(): string {
   return mkdtempSync(join(tmpdir(), 'foundry-ingest-'));
@@ -86,7 +86,8 @@ test('writeIngestedDocs: files a doc entry carrying the extracted contents + pro
     const { teamKey, teamValue } = getProfile().vault;
     assert.ok(body.includes(`${teamKey}: ${teamValue}`), 'F10 scalar present');
     assert.ok(body.includes('Independent verification layer.'), 'document CONTENTS embedded');
-    assert.ok(body.includes('/tmp/dl/FID1_file.docx'), 'local copy path recorded');
+    assert.ok(body.includes('`DOWNLOAD_DIR/FID1_file.docx`'), 'local copy named by DOWNLOAD_DIR + file name');
+    assert.ok(!body.includes('/tmp/dl/'), 'no absolute host path in a team-shareable note');
     assert.ok(body.includes('4.8 KB'), 'human-readable size');
     assert.ok(body.includes('> **alex:**'), 'source quote for provenance');
   } finally {
@@ -105,7 +106,7 @@ test('writeIngestedDocs: extraction failure still files an entry pointing at the
     const body = readFileSync(written[0]!.path, 'utf8');
     assert.ok(body.includes('Text could not be extracted'), 'flags the failure');
     assert.ok(body.includes('unsupported type (image/png)'), 'names the reason');
-    assert.ok(body.includes('/tmp/dl/FID1_file.docx'), 'still points at the downloaded file');
+    assert.ok(body.includes('DOWNLOAD_DIR/FID1_file.docx'), 'still points at the downloaded file');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -298,6 +299,54 @@ test('pipeline: the classifier\'s filename stub does not duplicate the ingested 
       'a genuinely different doc/link is still captured',
     );
   } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('localCopyRef: a file inside the vault is a vault-relative link Obsidian can open', () => {
+  const ref = localCopyRef('/vault', '/vault/Team/Downloads/FID 1_brief (v2).docx');
+  assert.equal(ref, '[FID 1_brief (v2).docx](Team/Downloads/FID%201_brief%20%28v2%29.docx)');
+});
+
+test('localCopyRef: a file outside the vault never exposes the host path', () => {
+  const ref = localCopyRef('/Users/someone/Vault', '/Users/someone/Projects/bot/data/downloads/FID1_x.pdf');
+  assert.equal(ref, "`DOWNLOAD_DIR/FID1_x.pdf` (on the bot's host)");
+  assert.ok(!ref.includes('/Users/'));
+});
+
+test('localDateTime: an evening burst is dated by the local day, not UTC', () => {
+  const prev = process.env.TZ;
+  process.env.TZ = 'America/Chicago';
+  try {
+    // 20:45 CDT on July 9 is 01:45 UTC on July 10.
+    assert.deepEqual(localDateTime(new Date('2026-07-10T01:45:00Z')), { dateStr: '2026-07-09', timeStr: '20:45' });
+  } finally {
+    if (prev === undefined) delete process.env.TZ;
+    else process.env.TZ = prev;
+  }
+});
+
+test('pipeline: an evening burst is logged in that evening\'s daily log', async () => {
+  const prev = process.env.TZ;
+  process.env.TZ = 'America/Chicago';
+  const root = tmpVault();
+  try {
+    const { repos } = fakeRepos();
+    const onBurst = makeCaptureHandler({
+      cfg: fakeCfg(root),
+      repos,
+      rateLimiter: new RateLimiter(10),
+      respond: null,
+      now: () => new Date('2026-07-10T01:45:00Z'), // 20:45 on July 9 in Chicago
+      runner: async () => ({ ok: true, text: '{"worthCapturing":true,"summary":"late chat","decisions":["ship it"]}' }),
+    });
+    await onBurst([{ from: 'alex', ts: 1783647900, text: 'ship it' }]);
+    assert.ok(existsSync(foremanLogPath(root, '2026-07-09')), "filed under July 9's log");
+    assert.ok(!existsSync(foremanLogPath(root, '2026-07-10')), "not under tomorrow's log");
+    assert.ok(readFileSync(foremanLogPath(root, '2026-07-09'), 'utf8').includes('- 20:45 — late chat'));
+  } finally {
+    if (prev === undefined) delete process.env.TZ;
+    else process.env.TZ = prev;
     rmSync(root, { recursive: true, force: true });
   }
 });

@@ -58,6 +58,17 @@ export interface CaptureDeps {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** The burst's date and time on the bot host's local clock (the process TZ; set `TZ` in the
+ *  LaunchAgent to pin it). Both halves come from the same clock: a UTC date with a local time
+ *  filed every evening burst in America/Chicago under tomorrow's log. */
+export function localDateTime(d: Date): { dateStr: string; timeStr: string } {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return {
+    dateStr: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`,
+    timeStr: `${p(d.getHours())}:${p(d.getMinutes())}`,
+  };
+}
+
 function defaultRespond(deps: CaptureDeps): Responder | null {
   if (deps.respond === null) return null;
   const proactiveLimiter =
@@ -127,9 +138,7 @@ export function makeCaptureHandler(deps: CaptureDeps) {
   return async function onBurst(messages: BurstMessage[]): Promise<void> {
     if (messages.length === 0) return;
 
-    const d = clock();
-    const dateStr = d.toISOString().slice(0, 10);
-    const timeStr = d.toTimeString().slice(0, 5);
+    const { dateStr, timeStr } = localDateTime(clock());
     const sources = messages.map((m) => ({ from: m.from, ts: m.ts, text: m.text }));
 
     // 1. Ingest every document in the burst — unconditional, no engine, no rate limit.

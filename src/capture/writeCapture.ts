@@ -8,7 +8,7 @@
 //      later ingests into the team's knowledge (project/people notes, tasks). The bot never
 //      writes organized notes directly — so an action becomes an Inbox `action` entry, not a
 //      task note; the curator makes the task.
-import { basename } from 'node:path';
+import { basename, isAbsolute, relative, sep } from 'node:path';
 import { getProfile } from '../profile.js';
 import {
   appendActivity,
@@ -93,9 +93,39 @@ function sourceRef(opts: WriteOpts): { line: string; block?: string } {
     (who ? `, from ${who}` : '') +
     (msgs.length ? ` (${msgs.length} msg${msgs.length > 1 ? 's' : ''})` : '');
   const block = msgs.length
-    ? msgs.map((m) => `> **${m.from ?? 'unknown'}:** ${m.text}`).join('\n')
+    ? msgs.map((m) => quoteMessage(m.from ?? 'unknown', m.text ?? '')).join('\n')
     : undefined;
   return { line, block };
+}
+
+/** Neutralise one line of chat text for the quoted `## Source` block. Backticks are escaped so
+ *  no code span or fence forms: Obsidian runs ```dataviewjs fences and `$= …` inline queries
+ *  even inside a blockquote, and these notes are team-shareable. A leading `~~~` fence is
+ *  broken the same way. Everything else stays readable Markdown. */
+function neutraliseLine(line: string): string {
+  return line.replace(/`/g, '\\`').replace(/^(\s*)~(?=~~)/, '$1\\~');
+}
+
+/** Quote a whole group message — EVERY line, not just the first — so a multi-line message
+ *  can't escape the blockquote and land as raw Markdown in the note. */
+export function quoteMessage(from: string, text: string): string {
+  const [first = '', ...rest] = text.split(/\r?\n/).map(neutraliseLine);
+  return [`> **${neutraliseLine(from)}:** ${first}`, ...rest.map((l) => (l ? `> ${l}` : '>'))].join('\n');
+}
+
+/** How an Inbox note points at a downloaded file without leaking the host's absolute path
+ *  (home directory, checkout location) into a team-shareable note. Inside the vault it is a
+ *  vault-relative Markdown link Obsidian can open; outside (the default DOWNLOAD_DIR) it is
+ *  just the file's name under `DOWNLOAD_DIR`, which the owner can find on the bot's host. */
+export function localCopyRef(vaultRoot: string, localPath: string): string {
+  const rel = relative(vaultRoot, localPath);
+  const inVault = rel !== '' && !isAbsolute(rel) && rel.split(sep)[0] !== '..';
+  if (!inVault) return `\`DOWNLOAD_DIR/${basename(localPath)}\` (on the bot's host)`;
+  const href = rel
+    .split(sep)
+    .map((seg) => encodeURIComponent(seg).replace(/[()]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`))
+    .join('/');
+  return `[${basename(localPath).replace(/[[\]]/g, '\\$&')}](${href})`;
 }
 
 /** File one Inbox `doc` entry per document dropped in the channel, carrying its extracted
@@ -113,7 +143,7 @@ export function writeIngestedDocs(
     const meta = [
       `- **File:** \`${doc.name}\``,
       `- **Type:** ${doc.mime ?? 'unknown'} · ${humanBytes(doc.bytes)}`,
-      `- **Local copy:** \`${doc.localPath}\``,
+      `- **Local copy:** ${localCopyRef(vaultRoot, doc.localPath)}`,
     ];
 
     let contents: string[];
