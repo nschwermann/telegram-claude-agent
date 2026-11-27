@@ -1,5 +1,6 @@
 // `pnpm db:init` — create/migrate the SQLite state store. Intentionally avoids
 // loadConfig() so it runs with no .env (only FOUNDRY_DB_PATH, which defaults).
+import '../env.js';
 import { getDbPath } from '../config.js';
 import { openDb, userVersion } from '../db/index.js';
 import { migrate } from '../db/migrate.js';

@@ -1,5 +1,6 @@
 // Foundry Bot — listener entrypoint. Loads config, opens + migrates the DB, connects to
 // Telegram, and runs the always-on long-poll loop until a shutdown signal drains it.
+import './env.js'; // first: loads .env before any module reads the environment
 import { makeCaptureHandler } from './capture/pipeline.js';
 import { ConfigError, loadConfig, type AppConfig } from './config.js';
 import { migrate } from './db/migrate.js';

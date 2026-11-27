@@ -2,6 +2,7 @@
 // `foundry-tg <command> [--flags]` — the Telegram CLI the engine drives via the
 // `telegram` skill. Prints exactly one line of JSON to STDOUT (the result); all logs go
 // to STDERR so they never corrupt the engine-parsed output.
+import '../env.js'; // first: see src/env.ts
 import { childLogger } from '../logger.js';
 import { downloadFile } from './commands/downloadFile.js';
 import { getNewMessages } from './commands/getNewMessages.js';

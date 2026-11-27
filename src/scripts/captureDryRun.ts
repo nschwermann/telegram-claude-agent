@@ -1,6 +1,7 @@
 // `pnpm capture:dryrun` — run the real capture path (classify via the engine) against a
 // throwaway SCRATCH vault and print what it would write. Never touches the real vault.
 // Uses one Haiku classification call.
+import '../env.js';
 import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

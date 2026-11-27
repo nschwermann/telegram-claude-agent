@@ -1,16 +1,19 @@
-// Typed, validated configuration loaded from the environment (.env via dotenv).
+// Typed, validated configuration loaded from the environment (this checkout's .env, read by
+// src/env.ts).
 //
 // There are two "surfaces" that read config:
 //   1. the listener / engine — runs with cwd = the repo root, needs the full config.
-//   2. the `foundry-tg` skill CLI — spawned by `claude -p` with cwd = the vault and a
-//      handful of secrets injected into its env. It must NOT depend on listener-only
-//      keys, and any relative paths it receives are already absolute (the engine
-//      resolves them before injecting), so loadSkillConfig() is intentionally minimal.
-import 'dotenv/config';
+//   2. the skill CLIs — spawned by `claude -p` with cwd = the vault and a handful of
+//      secrets injected into their env. They must NOT depend on listener-only keys, and
+//      the paths they receive are already absolute (the engine resolves them before
+//      injecting), so loadSkillConfig() is intentionally minimal. Run by hand, relative
+//      paths in .env resolve against the repo root, as they do for the listener.
+import './env.js';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
+import { REPO_ROOT } from './env.js';
 
 export class ConfigError extends Error {
   constructor(message: string) {
@@ -215,7 +218,7 @@ export function loadSkillConfig(): SkillConfig {
   const target = raw('TELEGRAM_TARGET_CHAT');
   const targetChatId = target !== undefined ? Number(target) : parsed.data.chatId;
   // The engine injects TELEGRAM_DM_CHAT into the skill child; fall back to the .env name so
-  // the CLI also works when run by hand against .env.
+  // the CLI also works when run by hand (src/env.ts then reads the repo's .env).
   const dm = raw('TELEGRAM_DM_CHAT') ?? raw('TELEGRAM_DM_CHAT_ID');
   const dmChatId = dm !== undefined ? Number(dm) : undefined;
   const trigger = Number(raw('FOUNDRY_TRIGGER_MESSAGE_ID'));
@@ -228,8 +231,8 @@ export function loadSkillConfig(): SkillConfig {
     muteSends: boolEnv('MUTE_SENDS', false),
     triggerMessageId: Number.isInteger(trigger) && trigger > 0 ? trigger : undefined,
     runId: raw('FOUNDRY_RUN_ID') || undefined,
-    dbPath: resolve(process.cwd(), parsed.data.dbPath),
-    downloadDir: resolve(process.cwd(), parsed.data.downloadDir),
+    dbPath: resolve(REPO_ROOT, parsed.data.dbPath),
+    downloadDir: resolve(REPO_ROOT, parsed.data.downloadDir),
   };
 }
 

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-import 'dotenv/config';
 // `foundry-google <command> [--flags]` — read-only Calendar / Gmail / Drive for the engine.
 // Prints ONE line of JSON to stdout; logs to stderr. Authenticates as the owner via the stored
 // refresh token (read-only scopes). Each command loads ONLY the Google API it needs (lazy
 // dynamic import), so a calendar query never pulls in the gmail/drive libraries. A DM run reads
 // broadly. A group run gets no mail, Drive files only if they were shared in the group, and
 // event details only from GROUP_CALENDAR_IDS (free/busy for the rest): see src/google/.
+import '../env.js'; // first: see src/env.ts
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

@@ -12,6 +12,7 @@
 // <ref> is a pane id (w1:pBA) or any substring of the agent's label / title / cwd. A ref that
 // matches several agents returns {ok:false, ambiguous:[...]} — ask the owner which one.
 // stdout = one JSON line.
+import '../env.js'; // first: see src/env.ts
 import { loadSkillConfig } from '../config.js';
 import { emit, parseFlags } from './args.js';
 import { openDb } from '../db/index.js';

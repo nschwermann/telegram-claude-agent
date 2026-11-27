@@ -2,8 +2,8 @@
 // `brokk ask|notify "<text>"` — lets a Claude agent running in a herdr pane text the owner via
 // Brokk's Telegram DM. The owner's swipe-reply is typed back into the pane by the listener.
 //
-// Runs from ANY cwd (whatever project the agent is in), so it must not touch config.ts —
-// that loads `.env` from cwd via dotenv/config. It reads this repo's own .env explicitly.
+// Runs from ANY cwd (whatever project the agent is in). It needs only a few relay keys, not the
+// listener's full config (config.ts), so it parses this repo's own .env itself, by path.
 // Invoked through bin/brokk, which pins the Node the native sqlite module was built for.
 //
 // stdout = exactly one JSON line (the result). Logs go to stderr.

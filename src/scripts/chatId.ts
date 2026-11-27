@@ -2,7 +2,7 @@
 // send a message there, then run this. Non-destructive: it polls getUpdates without
 // confirming an offset, so it won't steal updates from the listener. Do NOT run while
 // the listener is already polling (only one getUpdates consumer at a time).
-import 'dotenv/config';
+import '../env.js';
 import { makeApi } from '../telegram/client.js';
 
 const token = process.env.TELEGRAM_BOT_TOKEN;
