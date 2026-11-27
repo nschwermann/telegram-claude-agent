@@ -255,17 +255,17 @@ test('caps: a reply from the owner resets the pane count to 0 and exempts the ch
   assert.equal(r.countForPaneCap('w1:pBA', hourAgo), 0);
   assert.equal(r.lastOwnerMessageAt('w1:pBA'), now - 300);
 
-  // The agent's follow-ups count from his reply, and (in conversation) not globally.
+  // The agent's follow-ups count from their reply, and (in conversation) not globally.
   ask('w1:pBA', now - 200, true);
   ask('w1:pBA', now - 100, true);
   assert.equal(r.countForPaneCap('w1:pBA', hourAgo), 2);
   assert.equal(r.countUnpromptedSince(hourAgo), 4);
 
-  // Another pane is unaffected by his reply to this one.
+  // Another pane is unaffected by their reply to this one.
   ask('w3:p2N', now - 50);
   assert.equal(r.countForPaneCap('w3:p2N', hourAgo), 1);
 
-  // A failed delivery (agent never heard him) does not reset anything.
+  // A failed delivery (agent never heard them) does not reset anything.
   const f = r.enqueueDelivery({ source: 'tap', pane_id: 'w3:p2N', agent_session: null, label: 'L', text: 'a' });
   r.markFailed(f, 'gone');
   assert.equal(r.lastOwnerMessageAt('w3:p2N'), null);

@@ -123,7 +123,7 @@ ALTER TABLE notes_written_new RENAME TO notes_written;`,
     // herdr agent relay. agent_messages = what a Claude agent in a herdr pane texted the owner
     // (a question, or an FYI), keyed by the Telegram message that carried it so a swipe-reply
     // routes back. agent_deliveries = text queued to be typed INTO a pane (the owner's reply, or a
-    // "tap" Brokk relays on his say-so) — a queue, because a pane at a permission prompt can't
+    // "tap" Brokk relays on their say-so) — a queue, because a pane at a permission prompt can't
     // take input yet. Deliberately NOT the posts table: session.ts counts posts rows to tell
     // whether an engine turn spoke, so an agent texting mid-turn would fake a send.
     up: `CREATE TABLE agent_messages (

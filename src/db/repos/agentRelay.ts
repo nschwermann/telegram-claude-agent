@@ -108,7 +108,7 @@ export class AgentRelayRepo {
   }
 
   /** When the owner last sent this pane something (a swipe-reply or a tap), epoch s — or null.
-   *  Failed deliveries don't count: the agent never heard from him. */
+   *  Failed deliveries don't count: the agent never heard from them. */
   lastOwnerMessageAt(paneId: string): number | null {
     const row = this.db
       .prepare(
@@ -132,7 +132,7 @@ export class AgentRelayRepo {
   }
 
   /** This pane's texts that count toward its cap: those in the window AND since the owner last
-   *  messaged it. Every reply/tap from him resets the pane's count to 0. */
+   *  messaged it. Every reply/tap from them resets the pane's count to 0. */
   countForPaneCap(paneId: string, sinceEpochS: number): number {
     const reset = this.lastOwnerMessageAt(paneId);
     const from = reset !== null ? Math.max(sinceEpochS, reset) : sinceEpochS;

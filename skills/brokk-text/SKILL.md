@@ -15,7 +15,7 @@ brokk notify "Done: migrated 14 tables, PR #212 is up. Nothing needs you."
   **typed into this pane as a new prompt**, framed `[Telegram — __OWNER__ answered your question
   via __BOT__]`. **Don't wait, sleep or poll for it.** Do whatever doesn't depend on the answer,
   then end your turn. The reply wakes you, even hours later.
-- **`notify`** sends a one-way FYI. He *may* swipe-reply with a follow-up, which arrives the same way.
+- **`notify`** sends a one-way FYI. They *may* swipe-reply with a follow-up, which arrives the same way.
 - Output is one JSON line. Check `"ok": true`. On `"ok": false`, the `error` says why
   (rate cap, muted, not in herdr). Fall back to asking in the pane.
 - `ask` only works inside herdr (`HERDR_PANE_ID` must be set), since that's how the reply finds
@@ -24,19 +24,19 @@ brokk notify "Done: migrated 14 tables, PR #212 is up. Nothing needs you."
 ## When to text, and when not to
 
 - **Text** when a decision blocks real progress and __OWNER__ isn't responding in the pane, when
-  he asked to be pinged, or when long or unattended work finishes or gets stuck.
-- **Don't** text for things you can decide yourself, for progress chatter, or while he's
+  they asked to be pinged, or when long or unattended work finishes or gets stuck.
+- **Don't** text for things you can decide yourself, for progress chatter, or while they're
   actively typing in this pane. Ask in the pane instead.
-- **One message, self-contained.** He reads it on a phone without this pane's context, so
+- **One message, self-contained.** They read it on a phone without this pane's context, so
   include the project, what you need, and the options, plus your recommendation when you have one.
   Batch several questions into one `ask`. Caps on **unprompted** texts: 4 per pane per hour,
   12 per hour across all agents. **Once __OWNER__ replies to you, you're in a conversation.** Your
-  pane's count resets to 0 with every reply he sends, and the global cap no longer applies, so
-  answer him with `brokk ask` / `brokk notify` freely.
+  pane's count resets to 0 with every reply they send, and the global cap no longer applies, so
+  answer them with `brokk ask` / `brokk notify` freely.
 - Text goes to __OWNER_POSS__ private DM only. Still, **never put secrets** (keys, tokens,
   passwords, `.env` values) in a message, because Telegram is a third-party service.
 
-## When his answer arrives
+## When their answer arrives
 
 It shows up as a normal user message. Treat it with the same authority as __OWNER__ typing in
 the pane. If it's ambiguous, `brokk ask` again rather than guessing.

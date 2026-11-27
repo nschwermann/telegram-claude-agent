@@ -127,8 +127,8 @@ async function main(): Promise<number> {
     const relay = new AgentRelayRepo(db);
 
     const hourAgo = Math.floor(Date.now() / 1000) - 3600;
-    // The owner replied to / tapped this pane within the hour → this is a conversation they's
-    // driving. It's exempt from the global cap, and the per-pane count restarts at his reply.
+    // The owner replied to / tapped this pane within the hour → this is a conversation they're
+    // driving. It's exempt from the global cap, and the per-pane count restarts at their reply.
     const lastFromOwner = paneId ? relay.lastOwnerMessageAt(paneId) : null;
     const inConversation = lastFromOwner !== null && lastFromOwner >= hourAgo;
     if (!inConversation && relay.countUnpromptedSince(hourAgo) >= env.perHour) {

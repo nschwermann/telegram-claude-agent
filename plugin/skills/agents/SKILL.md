@@ -1,6 +1,6 @@
 ---
 name: agents
-description: See and message __OWNER_POSS__ Claude coding agents running in herdr panes on this machine — list what's running, peek at what one is doing, tap one (type a message from __OWNER__ into its pane), and show what's waiting on them. Use in __OWNER_POSS__ private DM when they asks about their agents ("what's running?", "what's the invoices agent doing?", "tell acme to ship it", "what's waiting on me?"). Internal foundry-bot tooling; DM-only.
+description: See and message __OWNER_POSS__ Claude coding agents running in herdr panes on this machine — list what's running, peek at what one is doing, tap one (type a message from __OWNER__ into its pane), and show what's waiting on them. Use in __OWNER_POSS__ private DM when they ask about their agents ("what's running?", "what's the invoices agent doing?", "tell acme to ship it", "what's waiting on me?"). Internal foundry-bot tooling; DM-only.
 allowed-tools: Bash(__REPO_DIR__/bin/foundry-agents:*)
 ---
 
@@ -47,12 +47,12 @@ prompt clears) | `retry` (queued) | `failed` (with `error`).
 ### waiting
 `foundry-agents waiting` → `open_questions` (agent questions __OWNER__ hasn't answered, with age;
 `pane_alive:false` means the agent is gone) and `blocked_at_prompt` (agents stuck at a
-permission prompt). Present it as a short list. Remind him: swipe-reply to the original ❓
+permission prompt). Present it as a short list. Remind them: swipe-reply to the original ❓
 message to answer one (or ask you to tap it).
 
 ## Naming agents to __OWNER__
 Always call an agent by its `agent` label ("Brain - brokk dev"), which is its herdr workspace
-and tab name. **Never show him pane ids** (`w3:p36`); they mean nothing to him. Use pane ids
+and tab name. **Never show them pane ids** (`w3:p36`); those mean nothing to them. Use pane ids
 only inside `--agent` when a name is ambiguous.
 
 ## `<ref>`
