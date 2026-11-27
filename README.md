@@ -48,7 +48,9 @@ Key design choices (full log in [`docs/DECISIONS.md`](docs/DECISIONS.md), ADRs i
 - **Data boundary, enforced in code.** In the owner's DM the whole vault is open. A run that
   answers the team group gets a PreToolUse hook (`bin/foundry-boundary`) that lets Read reach only
   notes the deny-by-default resolver (`src/vault/sourceBoundary.ts`) calls shareable, and keeps
-  Grep/Glob inside the team folder. Group runs can't search mail, can't see the DM's messages,
+  Grep/Glob inside the team folder. In every run, DM included, the same hook lets Bash run only
+  one skill CLI by its absolute path with plain arguments, so `cat`, `grep -r`, pipes and
+  redirects never reach the vault (`src/engine/bashGate.ts`). Group runs can't search mail, can't see the DM's messages,
   and passive capture never reads the DM. See [Security model](#security-model).
 - **Identity is configuration** (ADR-005). `src/profile.ts` reads the owner, team, persona and
   vault layout from `.env`; `SKILL.md` files get the same values at build time.
@@ -285,9 +287,11 @@ talk to it. What stops a message, a shared file or an email from turning that in
 | Risk | Control |
 |---|---|
 | A group member reads your private notes | Group runs: Read gated to shareable notes, searches confined to the team folder (`src/vault/readGate.ts`) |
+| The engine reads or runs anything through the shell | Every run: Bash may only call that run's skill CLIs, one command by absolute path with plain arguments; no pipes, redirects, `$VAR`, `$(…)`, globs or chained commands (`src/engine/bashGate.ts`) |
+| Group text or a shared file steers capture triage | The classifier runs with no tools, skills, plugin or MCP (`--tools ""`), so it can only return JSON |
 | A group member searches your mail | `mail-search` works only in a DM run |
 | The DM leaks into the group or the vault Inbox | `get-new-messages` is scoped to the run's chat; capture reads the group only |
-| Injected text (email, Drive doc, file, agent screen) steers a DM run | That run is marked tainted and can't post to the group; you confirm in a fresh message |
+| Injected text (email, Drive doc, file, agent screen) steers a DM run | That run is marked tainted and can't post to the group; you confirm in a fresh message. If the run's state is missing (e.g. after a timeout), it counts as tainted |
 | The engine taps an agent with words you didn't say | `tap` refuses text that isn't a verbatim span of a message you typed in the DM in the last 30 minutes; forwards don't count |
 | The host's Claude settings widen the engine | `--setting-sources ""` and a fixed `--tools` list |
 | A shared file writes or reads outside its temp dir | Drive names never become paths; zips with symlinks, `..` entries, >2000 entries or >200 MB unpacked are refused; nested zips aren't opened |

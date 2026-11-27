@@ -1,10 +1,11 @@
 // Capture classification: turn a message burst into structured items via the engine.
-// The engine returns JSON only (no tools, no vault writes) — parsing/validation lives here
+// The engine returns JSON only (run with no tools at all, so no sends, reads or vault writes;
+// see makeCaptureRunner) — parsing/validation lives here
 // so a malformed model response can't crash the capture path.
 import { z } from 'zod';
 import type { AppConfig } from '../config.js';
 import { buildCapturePrompt, type BurstMessage, type CaptureDoc } from '../engine/prompts.js';
-import { runClaude, type EngineResult } from '../engine/runClaude.js';
+import { runClaude, type EngineResult, type RunClaudeOptions } from '../engine/runClaude.js';
 
 export const captureSchema = z.object({
   worthCapturing: z.boolean(),
@@ -92,7 +93,12 @@ export async function classifyBurst(
 }
 
 /** Production runner: Haiku triage for classification (cheap; escalate later only when
- *  composing a substantive post). */
+ *  composing a substantive post). No tools at all: the prompt carries untrusted group text and
+ *  document excerpts, which must not be able to make triage send, read or run anything. */
 export function makeCaptureRunner(cfg: AppConfig): EngineRunner {
-  return (prompt) => runClaude(cfg, { prompt, model: cfg.claudeModelTriage });
+  return (prompt) => runClaude(cfg, captureRunOptions(cfg, prompt));
+}
+
+export function captureRunOptions(cfg: AppConfig, prompt: string): RunClaudeOptions {
+  return { prompt, model: cfg.claudeModelTriage, tools: 'none' };
 }

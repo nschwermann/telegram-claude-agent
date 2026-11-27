@@ -1,9 +1,9 @@
 // Regression tests for the security fixes: each one pins a hole that was open before.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import type { AppConfig } from './config.js';
 import { openDb } from './db/index.js';
@@ -11,7 +11,8 @@ import { migrate } from './db/migrate.js';
 import { isForwarded } from './db/repos/messages.js';
 import { makeRepos } from './db/repos/index.js';
 import { extractText, parseZipListing, safeLocalName, zipRefusal, ZIP_MAX_UNCOMPRESSED } from './documents/extract.js';
-import { buildArgs } from './engine/runClaude.js';
+import { captureRunOptions } from './capture/classify.js';
+import { buildArgs, runClaude } from './engine/runClaude.js';
 import { markTainted, taintedBy } from './engine/runState.js';
 import { HerdrError, type Herdr, type HerdrAgent } from './herdr/client.js';
 import { isOwnersWords } from './herdr/ownerWords.js';
@@ -110,24 +111,64 @@ test('group searches stay inside the team folder', () => {
   assert.equal(ok('Grep', { pattern: 'launch', path: join(root, 'Team') }), true);
   assert.equal(ok('Glob', { pattern: '**/*.md', path: join(root, 'Team') }), true);
   assert.equal(ok('Glob', { pattern: '../Health/*.md', path: join(root, 'Team') }), false);
+  assert.equal(ok('Glob', { pattern: '{.,..}/*.md', path: join(root, 'Team') }), false, 'braces spelling ..');
+  assert.equal(ok('Glob', { pattern: '{.,..}/**/*.md', path: join(root, 'Team') }), false);
+  assert.equal(ok('Glob', { pattern: 'x/.{.,y}/*.md', path: join(root, 'Team') }), false);
+  assert.equal(ok('Glob', { pattern: '{a,.}{.,b}/*.md', path: join(root, 'Team') }), false);
+  assert.equal(ok('Glob', { pattern: '\\.\\./*.md', path: join(root, 'Team') }), false);
+  assert.equal(ok('Glob', { pattern: '~/Notes/*.md', path: join(root, 'Team') }), false);
+  assert.equal(ok('Glob', { pattern: '**/*.{md,txt}', path: join(root, 'Team') }), true);
+  assert.equal(ok('Grep', { pattern: 'x', path: join(root, 'Team'), glob: '{.,..}/*.md' }), false);
+  assert.equal(ok('Grep', { pattern: 'x', path: join(root, 'Team'), glob: '*.{md,txt}' }), true);
   assert.equal(ok('Bash', { command: 'x' }), true, 'other tools are not this gate’s job');
 });
 
+const ENGINE_CFG = {
+  claudeModelTriage: 'haiku',
+  telegramChatId: -100,
+  telegramDmChatId: 42,
+  claudeAuthMode: 'subscription',
+} as unknown as AppConfig;
+
+type HookSettings = { hooks: { PreToolUse: { matcher: string; hooks: { command: string }[] }[] } };
+const hookOf = (args: string[]) => {
+  const i = args.indexOf('--settings');
+  assert.notEqual(i, -1, 'no --settings');
+  const [entry] = (JSON.parse(args[i + 1]!) as HookSettings).hooks.PreToolUse;
+  return { matcher: entry!.matcher, command: entry!.hooks[0]!.command };
+};
+
 test('the engine loads no host settings, gets a fixed tool set, and group runs get the gate', () => {
-  const cfg = {
-    claudeModelTriage: 'haiku',
-    telegramChatId: -100,
-    telegramDmChatId: 42,
-    claudeAuthMode: 'subscription',
-  } as unknown as AppConfig;
-  const group = buildArgs(cfg, { prompt: 'p', targetChatId: -100 });
-  const dm = buildArgs(cfg, { prompt: 'p', targetChatId: 42 });
+  const group = buildArgs(ENGINE_CFG, { prompt: 'p', targetChatId: -100 });
+  const dm = buildArgs(ENGINE_CFG, { prompt: 'p', targetChatId: 42 });
   for (const args of [group, dm]) {
     assert.equal(args[args.indexOf('--setting-sources') + 1], '');
     assert.equal(args[args.indexOf('--tools') + 1], 'Bash,Read,Glob,Grep,Skill');
   }
-  assert.match(group[group.indexOf('--settings') + 1] ?? '', /PreToolUse.*foundry-boundary/);
-  assert.equal(dm.includes('--settings'), false);
+  assert.match(hookOf(group).command, /foundry-boundary/);
+  assert.equal(hookOf(group).matcher, 'Read|Grep|Glob|Bash');
+});
+
+test('Bash is gated in every run, to exactly the launchers the run allows', () => {
+  const tg = resolve('bin/foundry-tg');
+  const google = resolve('bin/foundry-google');
+  const agents = resolve('bin/foundry-agents');
+  const dm = buildArgs(ENGINE_CFG, { prompt: 'p', targetChatId: 42, enableGoogle: true, enableAgents: true });
+  assert.equal(hookOf(dm).matcher, 'Bash', 'the DM reads the whole vault, but runs no arbitrary shell');
+  assert.equal(hookOf(dm).command, [resolve('bin/foundry-boundary'), tg, google, agents].map((p) => `'${p}'`).join(' '));
+  const group = buildArgs(ENGINE_CFG, { prompt: 'p', targetChatId: -100 });
+  assert.equal(hookOf(group).command, [resolve('bin/foundry-boundary'), tg].map((p) => `'${p}'`).join(' '));
+  for (const l of [tg, google, agents]) assert.ok(dm.includes(`Bash(${l}:*)`), l);
+  assert.equal(group.includes(`Bash(${google}:*)`), false);
+});
+
+test('capture triage runs with no tools, no skills and no plugin', () => {
+  const args = buildArgs(ENGINE_CFG, captureRunOptions(ENGINE_CFG, 'classify this'));
+  assert.equal(args[args.indexOf('--tools') + 1], '');
+  assert.equal(args[args.indexOf('--setting-sources') + 1], '');
+  for (const flag of ['--allowedTools', '--plugin-dir', '--settings']) assert.equal(args.includes(flag), false, flag);
+  assert.ok(args.includes('--strict-mcp-config'));
+  assert.equal(args.some((a) => a.includes('foundry-tg')), false);
 });
 
 // --- owner's own words ------------------------------------------------------------------
@@ -196,6 +237,53 @@ test('a tainted DM run needs the owner’s confirmation to post to the group', (
     if (prev === undefined) delete process.env.FOUNDRY_RUN_STATE;
     else process.env.FOUNDRY_RUN_STATE = prev;
   }
+});
+
+test('taint fails closed when the run state is set but gone', () => {
+  const state = tmp('sec-run-');
+  rmSync(state, { recursive: true });
+  const prev = process.env.FOUNDRY_RUN_STATE;
+  process.env.FOUNDRY_RUN_STATE = state;
+  try {
+    assert.deepEqual(taintedBy(), ['run-state-missing']);
+    assert.throws(() => markTainted('mail'), /run state is missing/);
+    const ctx = { cfg: { chatId: -100, dmChatId: 42, targetChatId: 42, allowedChats: [-100, 42] } } as unknown as Ctx;
+    assert.throws(() => resolveTargetChat(ctx, 'group'), /needs_confirmation/);
+    delete process.env.FOUNDRY_RUN_STATE;
+    assert.deepEqual(taintedBy(), [], 'outside an engine run there is no taint');
+    markTainted('mail');
+  } finally {
+    if (prev === undefined) delete process.env.FOUNDRY_RUN_STATE;
+    else process.env.FOUNDRY_RUN_STATE = prev;
+  }
+});
+
+test('on a timeout the run state outlives the engine child', async () => {
+  const d = tmp('sec-engine-');
+  const seen = join(d, 'state-path');
+  const bin = join(d, 'claude');
+  // A child that ignores SIGTERM and keeps running past the timeout.
+  writeFileSync(bin, `#!/bin/sh\nprintf %s "$FOUNDRY_RUN_STATE" > '${seen}'\ntrap '' TERM\nsleep 1\n`);
+  chmodSync(bin, 0o755);
+  const cfg = {
+    ...ENGINE_CFG,
+    claudeBin: bin,
+    vaultPath: d,
+    claudeTimeoutMs: 300,
+    allowedChatIds: [-100, 42],
+    telegramBotToken: 't',
+    dbPath: join(d, 'db'),
+    downloadDir: d,
+    muteSends: true,
+    logLevel: 'silent',
+  } as unknown as AppConfig;
+  const r = await runClaude(cfg, { prompt: 'p' });
+  assert.equal(r.ok, false);
+  assert.match(r.error ?? '', /timeout/);
+  const state = readFileSync(seen, 'utf8');
+  assert.equal(existsSync(state), true, 'still there while the child runs');
+  for (let i = 0; i < 40 && existsSync(state); i++) await new Promise((res) => setTimeout(res, 100));
+  assert.equal(existsSync(state), false, 'removed once the child has exited');
 });
 
 // --- relay: a timeout is never retried (it could type twice) ----------------------------

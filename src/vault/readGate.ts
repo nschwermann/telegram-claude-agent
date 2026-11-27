@@ -5,7 +5,8 @@
 //     the team frontmatter key, or the share flag).
 //   - Grep / Glob: the search must stay inside the team folder, since its results quote or
 //     name notes that may not be shareable.
-// Runs in the owner's DM are not gated: everything in the vault is theirs.
+// Runs in the owner's DM are not gated: everything in the vault is theirs. (Bash is gated in
+// every run, DM included, by src/engine/bashGate.ts.)
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
 import type { ShareScope } from './sourceBoundary.js';
@@ -26,6 +27,21 @@ function real(p: string): string {
 function within(root: string, p: string): boolean {
   const rel = relative(root, p);
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+}
+
+/** Could this glob reach above its base folder? A `..` segment can be spelled without a
+ *  literal `..`: braces join pieces (`{.,..}`, `.{.,x}`), and a backslash escapes. Two dots
+ *  that are adjacent after brace expansion are either adjacent in the pattern, or the second
+ *  one starts a brace piece (right after `{`, `,` or `}`), so refusing both shapes covers it.
+ *  `*.{md,txt}` still passes. Also refused: absolute, `~`, and backslashes. */
+export function mayLeaveFolder(pattern: string): boolean {
+  return (
+    isAbsolute(pattern) ||
+    pattern.startsWith('~') ||
+    pattern.includes('..') ||
+    pattern.includes('\\') ||
+    /[{,}]\./.test(pattern)
+  );
 }
 
 /** The first few KB of a note: enough for its frontmatter. */
@@ -65,12 +81,10 @@ export function decideGroupRead(
     if (!within(teamDir, base)) {
       return { allow: false, reason: `searches in the group stay inside "${scope.teamDir}/"; pass path: "${teamDir}"` };
     }
-    const pattern = str('pattern') ?? '';
-    if (toolName === 'Glob' && (isAbsolute(pattern) || pattern.split('/').includes('..'))) {
+    if (toolName === 'Glob' && mayLeaveFolder(str('pattern') ?? '')) {
       return { allow: false, reason: 'Glob patterns must be relative and stay inside the team folder' };
     }
-    const glob = str('glob') ?? '';
-    if (glob.split('/').includes('..') || isAbsolute(glob)) {
+    if (mayLeaveFolder(str('glob') ?? '')) {
       return { allow: false, reason: 'Grep globs must stay inside the team folder' };
     }
     return { allow: true, reason: 'inside the team folder' };
