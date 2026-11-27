@@ -10,7 +10,8 @@
 
 Examples:
 - Alex, in the group: "Did you get that calendar invite?" → Brokk checks the owner's calendar
-  and answers ("aye — Friday 2pm, it's on the calendar").
+  and answers ("aye — Friday 2pm, it's on the calendar"). In the group, event details come only
+  from the calendars in `GROUP_CALENDAR_IDS`; every other calendar shows as busy blocks.
 - Alex shares a doc (Drive link or Telegram upload) → Brokk reads it, files it in the vault
   Inbox, and DMs the owner "new doc from Alex — it's in your vault, worth a look."
 
@@ -77,4 +78,7 @@ connectors don't work in a headless `claude -p`, so the bot needs its own creden
 - `src/scripts/googleAuth.ts` (`pnpm google:auth`): loopback flow that mints the refresh token.
 - `src/skill/google.ts`: the `foundry-google` CLI: `cal-agenda`, `cal-find`, `mail-search`,
   `drive-resolve`, `drive-read`.
+- `src/google/calendar.ts`, `src/google/groupScope.ts`: what a group run gets. No mail; Drive
+  only for a file whose link or id was posted in the group; event details only from
+  `GROUP_CALENDAR_IDS`, free/busy from the rest.
 - `plugin/skills/google/SKILL.md`: the skill manifest, with its group guardrails.
