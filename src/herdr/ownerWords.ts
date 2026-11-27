@@ -1,8 +1,8 @@
 // "Send the owner's words, not yours." A tap types text into an agent that runs with real
 // permissions on this machine, so the CLI checks it in code rather than trusting the prompt:
-// the text must be taken from the one message the owner typed that triggered this run
-// (FOUNDRY_TRIGGER_MESSAGE_ID). Text the engine composed, or read in an email or an agent's
-// screen, fails the check.
+// the text must be taken from a message the owner typed that triggered this run
+// (FOUNDRY_TRIGGER_MESSAGE_IDS: one, or several that queued behind a running turn; each allows
+// one tap). Text the engine composed, or read in an email or an agent's screen, fails the check.
 //
 // The rule, in full:
 //   1. The text, minus surrounding quotes and trailing punctuation, occurs in the owner's

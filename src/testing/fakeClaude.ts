@@ -55,7 +55,7 @@ const start = Date.now();
 const done = (code, out, err) => {
   rmSync(busy, { force: true });
   appendFileSync(${JSON.stringify(log)}, JSON.stringify({ start, end: Date.now(), resume, runId: env.FOUNDRY_RUN_ID ?? null,
-    trigger: env.FOUNDRY_TRIGGER_MESSAGE_ID ?? null, chat, prompt, argv, overlap }) + '\\n');
+    trigger: env.FOUNDRY_TRIGGER_MESSAGE_IDS ?? null, chat, prompt, argv, overlap }) + '\\n');
   if (out) process.stdout.write(out);
   if (err) process.stderr.write(err);
   process.exit(code);

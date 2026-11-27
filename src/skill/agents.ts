@@ -5,7 +5,7 @@
 //
 //   list                                  every agent pane: label, pane id, status, cwd
 //   peek    --agent <ref> [--lines N]     recent terminal output of one agent
-//   tap     --agent <ref> --text <msg>    type the owner's words (from the message that triggered
+//   tap     --agent <ref> --text <msg>    type the owner's words (from a message that triggered
 //                                         this run) into an agent's pane; one tap per message
 //   waiting                               open agent questions + agents stuck at a prompt
 //
@@ -117,15 +117,22 @@ async function main(): Promise<number> {
           });
           return 1;
         }
-        // The words must come from the message that triggered this run, and nothing else.
-        const triggerId = cfg.triggerMessageId;
-        const source = triggerId === undefined ? undefined : new MessagesRepo(db).ownerText(cfg.dmChatId, triggerId);
-        const refusal = ownersWordsRefusal(text, source);
-        if (refusal) {
+        // The words must come from a message that triggered this run (several, when they queued
+        // behind a running turn), and nothing else. Newest first: that's where a tap usually is.
+        const messages = new MessagesRepo(db);
+        const triggers = [...cfg.triggerMessageIds].reverse();
+        const matching: number[] = [];
+        let refusal = triggers.length === 0 ? ownersWordsRefusal(text, undefined) : undefined;
+        for (const id of triggers) {
+          const why = ownersWordsRefusal(text, messages.ownerText(cfg.dmChatId, id));
+          if (why === undefined) matching.push(id);
+          else refusal ??= why; // report the newest message's reason
+        }
+        if (matching.length === 0) {
           emit({
             ok: false,
             error:
-              `tap refused: ${refusal}. --text must be ${poss(getProfile().ownerName)} own words, copied verbatim from the ` +
+              `tap refused: ${refusal}. --text must be ${poss(getProfile().ownerName)} own words, copied verbatim from a ` +
               'message that started this turn (you may drop only the addressing, e.g. "tell the taxes agent"). ' +
               'Paraphrases, your own wording, older messages and forwarded text are refused.',
           });
@@ -136,8 +143,10 @@ async function main(): Promise<number> {
           emit(r.error);
           return 1;
         }
-        // Single use: one tap per triggering message, whatever the pane.
-        if (!relay.claimTap(cfg.dmChatId, triggerId!, r.agent.paneId)) {
+        // Single use: one tap per triggering message, whatever the pane. Claim the newest message
+        // holding these words that hasn't been used yet.
+        const triggerId = matching.find((id) => relay.claimTap(cfg.dmChatId!, id, r.agent.paneId));
+        if (triggerId === undefined) {
           emit({
             ok: false,
             error:
@@ -155,7 +164,7 @@ async function main(): Promise<number> {
           text: formatTapForPane(text),
           chat_id: cfg.dmChatId,
           // The ✅ / 👍 threads to the owner's message that asked for the tap.
-          tg_message_id: triggerId!,
+          tg_message_id: triggerId,
         });
         const outcome = await attemptDelivery(relay, herdr, relay.getDelivery(id)!);
         const queued = outcome.status === 'blocked' || outcome.status === 'retry' || outcome.status === 'skipped';

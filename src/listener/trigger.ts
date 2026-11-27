@@ -254,9 +254,9 @@ async function runTurn(deps: TriggerDeps, batch: Queued[]): Promise<void> {
       enableGoogle: true, // Calendar/Gmail/Drive read, in group + DM
       // herdr agent controls: the owner's own DM only (chat id == their user id, sender too).
       enableAgents: fromOwnerDm,
-      // `tap` may only send words from the latest message. A forwarded DM message is someone
-      // else's text: the run starts tainted, so it can't tap or post to the group unconfirmed.
-      triggerMessageId: m.message_id,
+      // `tap` may only send words from these messages, one tap each. A forwarded DM message is
+      // someone else's text: the run starts tainted, so it can't tap or post to the group unconfirmed.
+      triggerMessageIds: ids,
       turnTaint: isDm && forwarded ? ['forward'] : undefined,
       runId,
       signal: deps.signal,

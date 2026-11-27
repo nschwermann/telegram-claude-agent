@@ -278,7 +278,7 @@ export function buildQueuedTurnPrompt(msgs: TurnMessage[], isDm: boolean, agents
   if (agentsEnabled) {
     lines.push(
       `If this is about ${poss(owner)} coding agents (what's running, what one is doing, telling one` +
-        ` something, what's waiting on them), use the agents skill. A tap may only send words from the latest message (#${last.messageId}).`,
+        ` something, what's waiting on them), use the agents skill. A tap may only send words from one of these messages, and each message allows one tap.`,
     );
   }
   lines.push(

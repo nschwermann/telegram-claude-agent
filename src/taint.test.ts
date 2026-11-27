@@ -54,7 +54,7 @@ function fakeEngine() {
     bin,
     [
       '#!/bin/sh',
-      `printf '%s|%s\\n' "$(ls "$FOUNDRY_RUN_STATE" | tr '\\n' ' ')" "\${FOUNDRY_TRIGGER_MESSAGE_ID:-}" >> '${log}'`,
+      `printf '%s|%s\\n' "$(ls "$FOUNDRY_RUN_STATE" | tr '\\n' ' ')" "\${FOUNDRY_TRIGGER_MESSAGE_IDS:-}" >> '${log}'`,
       'prompt="$(cat)"', // runClaude writes the prompt to stdin
       'case "$prompt" in *readmail*) : > "$FOUNDRY_RUN_STATE/tainted-mail" ;; esac',
       'case "$*" in *--resume*) sid=resumed ;; *) sid=fresh ;; esac',
@@ -88,7 +88,7 @@ function fakeEngine() {
 test('a resumed session starts tainted by what an earlier turn read; a fresh one starts clean', async () => {
   const { cfg, runs } = fakeEngine();
   const repos = freshRepos();
-  const turn = (prompt: string) => runInChatSession({ cfg, repos }, { chatId: OWNER, prompt, triggerMessageId: 7 });
+  const turn = (prompt: string) => runInChatSession({ cfg, repos }, { chatId: OWNER, prompt, triggerMessageIds: [7] });
 
   await turn('any mail from bob? readmail');
   assert.deepEqual(repos.chatSessions.get(OWNER)?.taint, ['mail'], 'the run’s taint is stored');

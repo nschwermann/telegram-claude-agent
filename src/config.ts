@@ -181,8 +181,8 @@ export interface SkillConfig {
   downloadDir: string;
   muteSends: boolean;
   logLevel: (typeof LOG_LEVELS)[number];
-  /** The Telegram message this engine run answers (FOUNDRY_TRIGGER_MESSAGE_ID), if any. */
-  triggerMessageId?: number;
+  /** The Telegram messages this engine run answers, oldest first (FOUNDRY_TRIGGER_MESSAGE_IDS). */
+  triggerMessageIds: number[];
   /** The engine run this CLI call belongs to (FOUNDRY_RUN_ID); tags its posts rows. */
   runId?: string;
 }
@@ -224,7 +224,6 @@ export function loadSkillConfig(): SkillConfig {
   // the CLI also works when run by hand (src/env.ts then reads the repo's .env).
   const dm = raw('TELEGRAM_DM_CHAT') ?? raw('TELEGRAM_DM_CHAT_ID');
   const dmChatId = dm !== undefined ? Number(dm) : undefined;
-  const trigger = Number(raw('FOUNDRY_TRIGGER_MESSAGE_ID'));
 
   return {
     ...parsed.data,
@@ -232,7 +231,10 @@ export function loadSkillConfig(): SkillConfig {
     targetChatId,
     allowedChats,
     muteSends: boolEnv('MUTE_SENDS', false),
-    triggerMessageId: Number.isInteger(trigger) && trigger > 0 ? trigger : undefined,
+    triggerMessageIds: (raw('FOUNDRY_TRIGGER_MESSAGE_IDS') ?? '')
+      .split(',')
+      .map(Number)
+      .filter((n) => Number.isInteger(n) && n > 0),
     runId: raw('FOUNDRY_RUN_ID') || undefined,
     dbPath: resolve(REPO_ROOT, parsed.data.dbPath),
     downloadDir: resolve(REPO_ROOT, parsed.data.downloadDir),

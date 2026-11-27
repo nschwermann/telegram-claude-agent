@@ -110,7 +110,7 @@ test('triggers that queue while a turn runs are answered together, on one token'
 
   const runs = s.runs();
   assert.equal(runs.length, 2, 'one turn for the first, one for the two that queued');
-  assert.equal(Number(runs[1]!.trigger), third.message!.message_id, 'the tap binds to the latest');
+  assert.equal(runs[1]!.trigger, `${second.message!.message_id},${third.message!.message_id}`, 'a tap may use any of them');
   assert.ok(runs[1]!.prompt.includes(`[#${second.message!.message_id}]`), 'the prompt lists every message');
   assert.ok(runs[1]!.prompt.includes(`[#${third.message!.message_id}]`));
   assert.ok(runs[1]!.prompt.includes(`--reply-to ${third.message!.message_id}`));

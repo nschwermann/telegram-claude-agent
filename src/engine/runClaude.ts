@@ -31,9 +31,10 @@ export interface RunClaudeOptions {
   /** 'none' = a JSON-only run (capture triage): no tools, skills, plugin or MCP at all, so
    *  text it is classifying can't make it call anything. Default 'skills'. */
   tools?: 'skills' | 'none';
-  /** The Telegram message this run answers. Skill CLIs get it as FOUNDRY_TRIGGER_MESSAGE_ID;
-   *  `tap` checks its words against that message only. */
-  triggerMessageId?: number;
+  /** The Telegram messages this run answers, oldest first (several when triggers queued up
+   *  behind a running turn). Skill CLIs get them as FOUNDRY_TRIGGER_MESSAGE_IDS; `tap` checks its
+   *  words against these messages only. */
+  triggerMessageIds?: readonly number[];
   /** Taint the run starts with: `inherited` from the resumed session, `turn` for the
    *  triggering message itself (a forward). See engine/runState.ts. */
   seedTaint?: { inherited?: readonly TaintSource[]; turn?: readonly TaintSource[] };
@@ -201,7 +202,7 @@ function buildEnv(
   cfg: AppConfig,
   targetChatId: number | undefined,
   runState: string,
-  triggerMessageId?: number,
+  triggerMessageIds?: readonly number[],
   runId?: string,
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
@@ -236,9 +237,9 @@ function buildEnv(
   env.FOUNDRY_RUN_SCOPE = isDmRun(cfg, targetChatId ?? cfg.telegramChatId) ? 'dm' : 'group';
   env.VAULT_PATH = cfg.vaultPath;
   env.FOUNDRY_RUN_STATE = runState;
-  // The message this run answers: a tap may only send words from it (src/skill/agents.ts).
-  if (triggerMessageId !== undefined) env.FOUNDRY_TRIGGER_MESSAGE_ID = String(triggerMessageId);
-  else delete env.FOUNDRY_TRIGGER_MESSAGE_ID;
+  // The messages this run answers: a tap may only send words from one of them (src/skill/agents.ts).
+  if (triggerMessageIds?.length) env.FOUNDRY_TRIGGER_MESSAGE_IDS = triggerMessageIds.join(',');
+  else delete env.FOUNDRY_TRIGGER_MESSAGE_IDS;
   // Tags the run's posts rows, so "did this run speak?" doesn't depend on other runs.
   if (runId !== undefined) env.FOUNDRY_RUN_ID = runId;
   else delete env.FOUNDRY_RUN_ID;
@@ -253,7 +254,7 @@ export function runClaude(cfg: AppConfig, opts: RunClaudeOptions): Promise<Engin
   const args = buildArgs(cfg, opts);
   const runState = mkdtempSync(join(tmpdir(), 'foundry-run-'));
   if (opts.seedTaint) seedRunState(runState, opts.seedTaint);
-  const env = buildEnv(cfg, opts.targetChatId, runState, opts.triggerMessageId, opts.runId);
+  const env = buildEnv(cfg, opts.targetChatId, runState, opts.triggerMessageIds, opts.runId);
   // The run-state dir holds the run's taint marks, so it must outlive the child: on a timeout
   // the promise settles at once, but the child (and the skill CLIs it started) may still be
   // running until SIGTERM/SIGKILL lands. Remove it on 'close' only (or when nothing was

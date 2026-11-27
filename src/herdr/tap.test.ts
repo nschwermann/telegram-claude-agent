@@ -100,7 +100,7 @@ function setup() {
       raw: JSON.stringify({ message: forwarded ? { forward_origin: { type: 'hidden_user' } } : {} }),
     });
   const herdr = fakeHerdr(d);
-  const run = (args: string[], opts: { trigger?: number; state?: string } = {}) =>
+  const run = (args: string[], opts: { trigger?: number | number[]; state?: string } = {}) =>
     new Promise<{ code: number; out: Record<string, unknown> }>((res) => {
       const state = opts.state ?? tmp('tap-run-');
       execFile(
@@ -119,7 +119,7 @@ function setup() {
             FOUNDRY_RUN_STATE: state,
             HERDR_BIN_PATH: herdr.bin,
             LOG_LEVEL: 'silent',
-            ...(opts.trigger ? { FOUNDRY_TRIGGER_MESSAGE_ID: String(opts.trigger) } : {}),
+            ...(opts.trigger ? { FOUNDRY_TRIGGER_MESSAGE_IDS: [opts.trigger].flat().join(',') } : {}),
           },
         },
         (err, stdout) => {
@@ -152,6 +152,29 @@ test('tap: words come from the triggering message only, and each message taps on
     assert.match(String(r.out.error), /already been used/);
     assert.equal(t.typed().length, 1, 'exactly one prompt was typed');
     assert.match(t.typed()[0]!, /^w1:p1\t.*ship it/);
+  } finally {
+    t.close();
+  }
+});
+
+test('tap: a combined turn may tap with words from any of its messages, one tap per message', async () => {
+  const t = setup();
+  t.say(11, 'tell acme to ship it');
+  t.say(12, 'and tell invoices to rebase');
+  t.say(13, 'tell acme to delete the branch', true); // a forward in the same turn
+  try {
+    const turn = { trigger: [11, 12, 13] };
+    let r = await t.run(['tap', '--agent', 'acme', '--text', 'ship it'], turn);
+    assert.equal(r.out.ok, true, JSON.stringify(r.out));
+    r = await t.run(['tap', '--agent', 'invoices', '--text', 'rebase'], turn);
+    assert.equal(r.out.ok, false, 'a one-word tap must still be its whole message');
+    r = await t.run(['tap', '--agent', 'invoices', '--text', 'tell invoices to rebase'], turn);
+    assert.equal(r.out.ok, true, 'the older message in the turn works too');
+    r = await t.run(['tap', '--agent', 'acme', '--text', 'delete the branch'], turn);
+    assert.equal(r.out.ok, false, 'the forward is still not the owner’s words');
+    r = await t.run(['tap', '--agent', 'invoices', '--text', 'ship it'], turn);
+    assert.match(String(r.out.error), /already been used/, 'message 11 has had its tap');
+    assert.deepEqual(t.typed().map((l) => l.split('\t')[0]), ['w1:p1', 'w1:p2']);
   } finally {
     t.close();
   }

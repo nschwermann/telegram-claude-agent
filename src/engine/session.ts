@@ -56,8 +56,8 @@ export interface SessionRunOpts {
   model?: string;
   enableGoogle?: boolean;
   enableAgents?: boolean;
-  /** The Telegram message this turn answers (bound into the run's env for `tap`). */
-  triggerMessageId?: number;
+  /** The Telegram messages this turn answers, oldest first (bound into the run's env for `tap`). */
+  triggerMessageIds?: readonly number[];
   /** Taint of the triggering message itself, e.g. ['forward'] for a forwarded DM message. */
   turnTaint?: TaintSource[];
   /** The run id to tag this turn's posts with. Default: a fresh UUID. A caller that records
@@ -124,7 +124,7 @@ async function runLocked(deps: SessionDeps, opts: SessionRunOpts): Promise<Sessi
         enableGoogle: opts.enableGoogle,
         enableAgents: opts.enableAgents,
         resumeSessionId: resume,
-        triggerMessageId: opts.triggerMessageId,
+        triggerMessageIds: opts.triggerMessageIds,
         seedTaint: { inherited: resume ? inherited : [], turn: opts.turnTaint },
         runId,
         signal: opts.signal,
