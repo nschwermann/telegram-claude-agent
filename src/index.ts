@@ -86,11 +86,12 @@ async function main(): Promise<void> {
     log.info('herdr agent relay enabled (DM replies -> agent panes)');
   }
 
-  // Passive capture (debounce -> classify -> write to vault) is opt-in via CAPTURE_ENABLED
-  // and always shadow (never posts). Off by default so the merge doesn't touch the vault.
+  // Passive capture (debounce -> classify -> write to vault) is opt-in via CAPTURE_ENABLED. It
+  // may also speak up unprompted (capture/respond.ts), but only with SHADOW_MODE off; in shadow
+  // it logs what it would have said to the vault's review queue instead.
   let debouncer: Debouncer<BurstMessage> | undefined;
   if (cfg.captureEnabled) {
-    const captureHandler = makeCaptureHandler({ cfg, repos, rateLimiter, api, botUsername });
+    const captureHandler = makeCaptureHandler({ cfg, repos, rateLimiter, api, botUsername, signal: controller.signal });
     debouncer = new Debouncer(
       { idleMs: cfg.debounceIdleMs, maxWaitMs: cfg.debounceMaxWaitMs, msgCap: cfg.debounceMsgCap },
       (items) => captureHandler(items),
@@ -128,11 +129,12 @@ async function main(): Promise<void> {
       onUpdates: (updates) => dispatch(updates),
     });
   } finally {
-    // The shutdown signal kills any running engine turn (also when the loop died of an error);
-    // wait for it to wind down (SIGKILL after 5 s) before the DB closes under it.
+    // The shutdown signal kills any running engine turn, reactive or capture's (also when the
+    // loop died of an error); wait for them to wind down (SIGKILL after 5 s) before the DB
+    // closes under them. The burst still being collected is dropped.
     controller.abort();
-    await reactive.idle();
     debouncer?.stop();
+    await Promise.all([reactive.idle(), debouncer?.idle()]);
     db.close();
     log.info('database closed; shutdown complete');
   }

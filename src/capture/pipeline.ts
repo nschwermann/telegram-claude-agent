@@ -1,5 +1,6 @@
-// Shadow-mode capture pipeline: burst -> ingest documents -> classify (engine) -> write to
-// vault -> audit. NEVER posts to the channel.
+// Capture pipeline: burst -> ingest documents -> classify (engine) -> maybe speak up -> write to
+// vault -> audit. Capture itself never posts; the one way a burst reaches the channel is the
+// proactive responder (capture/respond.ts), which is off while SHADOW_MODE is on.
 //
 // Two independent halves, in this order:
 //   1. Document ingestion is MECHANICAL — every file dropped in the channel is downloaded,
@@ -52,6 +53,8 @@ export interface CaptureDeps {
   /** Injectable clock for deterministic dating (tests). Defaults to new Date(). */
   now?: () => Date;
   botUsername?: string;
+  /** Listener shutdown: kills a running triage or proactive engine run. */
+  signal?: AbortSignal;
 }
 
 
@@ -76,6 +79,7 @@ function defaultRespond(deps: CaptureDeps): Responder | null {
         rateLimiter: deps.rateLimiter,
         api: deps.api,
         botUsername: deps.botUsername,
+        signal: deps.signal,
       },
       messages,
       result,
@@ -123,7 +127,7 @@ function makeDefaultIngestor(deps: CaptureDeps): DocIngestor | undefined {
 }
 
 export function makeCaptureHandler(deps: CaptureDeps) {
-  const runner = deps.runner ?? makeCaptureRunner(deps.cfg);
+  const runner = deps.runner ?? makeCaptureRunner(deps.cfg, deps.signal);
   const ingestDoc = deps.ingest ?? makeDefaultIngestor(deps);
   const clock = deps.now ?? (() => new Date());
   // Built ONCE per handler — the proactive limiter's whole job is to hold state across bursts.

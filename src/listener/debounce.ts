@@ -61,6 +61,7 @@ export class Debouncer<T> {
   private readonly buffer: CaptureBuffer<T>;
   private idleTimer?: ReturnType<typeof setTimeout>;
   private maxTimer?: ReturnType<typeof setTimeout>;
+  private readonly inflight = new Set<Promise<void>>();
 
   constructor(
     private readonly cfg: DebounceConfig,
@@ -98,14 +99,27 @@ export class Debouncer<T> {
     // flush runs from a timer (`void this.flush()`), so nothing awaits it: a throw here (an
     // iCloud EPERM on a vault write, a SQLite error) would be an unhandled rejection. Log it
     // and drop the burst; the debouncer stays live for the next one.
+    const run = (async () => {
+      try {
+        await this.onFlush(items, reason);
+      } catch (err) {
+        log.error(
+          { reason, count: items.length, err: err instanceof Error ? err.stack : String(err) },
+          'capture flush failed; burst dropped',
+        );
+      }
+    })();
+    this.inflight.add(run);
     try {
-      await this.onFlush(items, reason);
-    } catch (err) {
-      log.error(
-        { reason, count: items.length, err: err instanceof Error ? err.stack : String(err) },
-        'capture flush failed; burst dropped',
-      );
+      await run;
+    } finally {
+      this.inflight.delete(run);
     }
+  }
+
+  /** Resolves when no flush is running (shutdown waits for this before closing the DB). */
+  async idle(): Promise<void> {
+    while (this.inflight.size > 0) await Promise.all(this.inflight);
   }
 
   /** Cancel timers (e.g. on shutdown). Does not flush. */

@@ -110,3 +110,18 @@ test('Debouncer: a throwing flush is caught, and the next burst still flushes (m
     mock.timers.reset();
   }
 });
+
+test('Debouncer.idle waits for a running flush (shutdown closes the DB only after it)', async () => {
+  let release!: () => void;
+  let done = false;
+  const d = new Debouncer<number>({ idleMs: 1, maxWaitMs: 1000, msgCap: 1 }, async () => {
+    await new Promise<void>((r) => (release = r));
+    done = true;
+  });
+  d.add(1); // msgCap 1: flushes at once
+  const first = await Promise.race([d.idle().then(() => 'idle'), new Promise((r) => setTimeout(() => r('timeout'), 50))]);
+  assert.equal(first, 'timeout', 'idle() does not resolve while the flush runs');
+  release();
+  await d.idle();
+  assert.equal(done, true);
+});

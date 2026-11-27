@@ -95,8 +95,8 @@ export async function classifyBurst(
 /** Production runner: Haiku triage for classification (cheap; escalate later only when
  *  composing a substantive post). No tools at all: the prompt carries untrusted group text and
  *  document excerpts, which must not be able to make triage send, read or run anything. */
-export function makeCaptureRunner(cfg: AppConfig): EngineRunner {
-  return (prompt) => runClaude(cfg, captureRunOptions(cfg, prompt));
+export function makeCaptureRunner(cfg: AppConfig, signal?: AbortSignal): EngineRunner {
+  return (prompt) => runClaude(cfg, { ...captureRunOptions(cfg, prompt), signal });
 }
 
 export function captureRunOptions(cfg: AppConfig, prompt: string): RunClaudeOptions {

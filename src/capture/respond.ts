@@ -41,6 +41,8 @@ export interface RespondDeps {
    *  tests that stub the engine, in which case that fallback is simply unavailable. */
   api?: Api;
   botUsername?: string;
+  /** Listener shutdown: kills a running compose turn, as for reactive turns. */
+  signal?: AbortSignal;
 }
 
 export type RespondOutcome =
@@ -124,6 +126,7 @@ export async function maybeRespond(
       model: cfg.claudeModelHeavy, // escalate: Haiku triaged, the heavy model actually speaks
       enableGoogle: true, // so a scheduling question can be answered from the owner's calendar
       runId: `${PROACTIVE_RUN_PREFIX}${randomUUID()}`,
+      signal: deps.signal,
     },
   );
 

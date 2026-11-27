@@ -187,3 +187,17 @@ test('the day cap counts proactive runs that posted, from the DB: a SKIP spends 
   realRepos.posts.insert({ type: 'reply', text: 'x', chat_id: -100123, run_id: 'some-reactive-run' });
   assert.equal(realRepos.posts.countRunsSince(PROACTIVE_RUN_PREFIX, 0), 1);
 });
+
+test('listener shutdown kills a running proactive turn', async () => {
+  const fake = fakeClaude();
+  const db = openDb(fake.cfg.dbPath);
+  migrate(db);
+  const ac = new AbortController();
+  const d: RespondDeps = { cfg: fake.cfg, repos: makeRepos(db), rateLimiter: new RateLimiter(20), signal: ac.signal };
+  const started = Date.now();
+  setTimeout(() => ac.abort(), 300);
+  const out = await maybeRespond(d, [{ ...BURST[0]!, text: 'which slot? [sleep:15000] [send]' }], WARRANTED, [], '2026-07-13', '15:46');
+  assert.equal(out, 'failed');
+  assert.ok(Date.now() - started < 10_000, 'the engine child was killed, not waited out');
+  assert.equal(fake.runs().length, 0, 'it never got to post');
+});
