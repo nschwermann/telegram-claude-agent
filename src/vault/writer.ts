@@ -134,6 +134,18 @@ export interface InboxEntryInput {
   attachments?: InboxAttachment[];
 }
 
+/** A file name as a wikilink's display text. `]`, `[` and `|` would end or split the link, and
+ *  what followed would be live Markdown (an inline `$= …` query, say); a backtick could open a
+ *  code span. All are swapped for look-alikes, and line breaks for spaces. */
+export function linkAlias(name: string): string {
+  return name
+    .replace(/\s*[\r\n]+\s*/g, ' ')
+    .replace(/\[/g, '(')
+    .replace(/\]/g, ')')
+    .replace(/\|/g, '/')
+    .replace(/`/g, "'");
+}
+
 /** Stage one structured finding into the Inbox for the curator to ingest. Create-only
  *  (dated `YYYY-MM-DD--<slug>.md`, numeric suffix on same-day collisions); never overwrites. */
 export function writeInboxEntry(vaultRoot: string, e: InboxEntryInput): { path: string } {
@@ -161,7 +173,7 @@ export function writeInboxEntry(vaultRoot: string, e: InboxEntryInput): { path: 
     lines.push(
       '## Attachments',
       '',
-      ...e.attachments.map((a) => `- [[${a.noteBasename}|${a.name}]] — shared in this burst; full contents filed in the Inbox.`),
+      ...e.attachments.map((a) => `- [[${a.noteBasename}|${linkAlias(a.name)}]] — shared in this burst; full contents filed in the Inbox.`),
       '',
     );
   }

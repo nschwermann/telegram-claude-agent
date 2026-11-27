@@ -127,6 +127,18 @@ test('writeIngestedDocs: long text is truncated with a notice, and fences cannot
   }
 });
 
+test('writeIngestedDocs: a file name with backticks stays inside its code span', () => {
+  const root = tmpVault();
+  try {
+    const written = writeIngestedDocs(root, [doc({ name: 'x` `$= dv.current()` `.pdf' })], OPTS);
+    const body = readFileSync(written[0]!.path, 'utf8');
+    // Both mentions (the intro line and **File:**) use a fence longer than the name's backtick runs.
+    assert.equal(body.split('``x` `$= dv.current()` `.pdf``').length - 1, 2, body);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('pipeline: a document is ingested even when the burst is not worth capturing', async () => {
   const root = tmpVault();
   try {

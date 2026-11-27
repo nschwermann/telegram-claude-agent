@@ -161,3 +161,41 @@ test('writeCaptureToVault: a multi-line source message cannot land as raw Markdo
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+// A backtick that isn't escaped: the start of a code span, an inline `$= …` query or a fence.
+const LIVE_BACKTICK = /(^|[^\\])`/;
+
+test('writeCaptureToVault: classifier text cannot open a code span or fence in any note', () => {
+  const root = tmpVault();
+  const evil = 'see `$= dv.current()`\n```dataviewjs\ndv.paragraph(app.vault.getName())\n```\n~~~dataviewjs';
+  try {
+    const r = writeCaptureToVault(
+      root,
+      {
+        worthCapturing: true,
+        summary: evil,
+        decisions: [evil],
+        actions: [{ title: `act ${evil}`, detail: evil }],
+        docs: [{ title: `doc ${evil}`, link: evil }],
+        insights: [evil],
+        questions: [evil],
+        followups: [{ owed: evil, who: evil, due: evil }],
+        respond: { warranted: false, why: '' },
+      },
+      { dateStr: '2026-06-30', timeStr: '09:00', ingestedDocs: [{ name: 'a]] `$= 1` [[b.pdf', noteBasename: 'n' }] },
+    );
+    assert.ok(r.notesWritten.length > 1);
+    const ours = `\`${getProfile().vault.followupsNote}\``; // the curator pointer is our own code span
+    for (const n of r.notesWritten) {
+      const note = readFileSync(n.path, 'utf8').replace(ours, '');
+      for (const line of note.split('\n')) {
+        assert.ok(!LIVE_BACKTICK.test(line), `live backtick in ${n.path}: ${line}`);
+        assert.ok(!/^\s*~~~/.test(line), `fence in ${n.path}: ${line}`);
+      }
+      assert.ok(!note.includes(']] `'), 'a file name cannot close the wikilink');
+    }
+    assert.ok(readFileSync(foremanLogPath(root, '2026-06-30'), 'utf8').includes('\\`$= dv.current()\\`'), 'kept, escaped');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

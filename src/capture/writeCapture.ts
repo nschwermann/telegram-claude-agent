@@ -106,6 +106,40 @@ function neutraliseLine(line: string): string {
   return line.replace(/`/g, '\\`').replace(/^(\s*)~(?=~~)/, '$1\\~');
 }
 
+/** Neutralise model-written text (the classifier's summary, decisions, actions…, or a composed
+ *  reply) before it lands in a note. It is derived from group messages and documents, so it
+ *  gets the same treatment as a quoted message, line by line: no backtick survives to open a
+ *  code span or fence, and no line starts a `~~~` fence. */
+export function neutraliseText(text: string): string {
+  return text.split(/\r?\n/).map(neutraliseLine).join('\n');
+}
+
+/** A file name as inline code, on one line. The fence is one backtick longer than any run in
+ *  the name, so a name with backticks in it can't close the span early and leave the rest live. */
+function codeSpan(name: string): string {
+  const s = name.replace(/\s*[\r\n]+\s*/g, ' ');
+  const longest = Math.max(0, ...[...s.matchAll(/`+/g)].map((m) => m[0].length));
+  const fence = '`'.repeat(longest + 1);
+  const pad = s.startsWith('`') || s.endsWith('`') ? ' ' : '';
+  return `${fence}${pad}${s}${pad}${fence}`;
+}
+
+/** Every text field of a classifier result, neutralised (see neutraliseText). */
+function neutraliseResult(r: CaptureResult): CaptureResult {
+  const n = neutraliseText;
+  return {
+    ...r,
+    summary: n(r.summary),
+    decisions: r.decisions.map(n),
+    actions: r.actions.map((a) => ({ title: n(a.title), detail: n(a.detail) })),
+    docs: r.docs.map((d) => ({ title: n(d.title), link: n(d.link) })),
+    insights: r.insights.map(n),
+    questions: r.questions.map(n),
+    followups: r.followups.map((f) => ({ owed: n(f.owed), who: n(f.who), due: n(f.due) })),
+    respond: { ...r.respond, why: n(r.respond.why) },
+  };
+}
+
 /** Quote a whole group message — EVERY line, not just the first — so a multi-line message
  *  can't escape the blockquote and land as raw Markdown in the note. */
 export function quoteMessage(from: string, text: string): string {
@@ -141,7 +175,7 @@ export function writeIngestedDocs(
 
   for (const doc of docs) {
     const meta = [
-      `- **File:** \`${doc.name}\``,
+      `- **File:** ${codeSpan(doc.name)}`,
       `- **Type:** ${doc.mime ?? 'unknown'} · ${humanBytes(doc.bytes)}`,
       `- **Local copy:** ${localCopyRef(vaultRoot, doc.localPath)}`,
     ];
@@ -175,7 +209,7 @@ export function writeIngestedDocs(
       type: 'doc',
       title: doc.name,
       body: [
-        `\`${doc.name}\` — shared in the ${getProfile().teamName} group on ${opts.dateStr}.`,
+        `${codeSpan(doc.name)} — shared in the ${getProfile().teamName} group on ${opts.dateStr}.`,
         '',
         ...meta,
         '',
@@ -194,11 +228,13 @@ export function writeIngestedDocs(
 
 export function writeCaptureToVault(
   vaultRoot: string,
-  result: CaptureResult,
+  classified: CaptureResult,
   opts: WriteOpts,
 ): CaptureWriteResult {
   const notesWritten: CaptureWriteResult['notesWritten'] = [];
-  if (!result.worthCapturing) return { notesWritten, wroteAnything: false };
+  if (!classified.worthCapturing) return { notesWritten, wroteAnything: false };
+  // The classifier's text is steered by group messages, and these notes are team-shareable.
+  const result = neutraliseResult(classified);
 
   // Documents dropped in the channel are filed separately (writeIngestedDocs) with their full
   // contents; drop the classifier's bare mention of them so we don't file a duplicate stub.
@@ -209,7 +245,7 @@ export function writeCaptureToVault(
   // 1. Daily-log activity block — the bot's own timeline of the burst.
   const activity: string[] = [`- ${opts.timeStr} — ${result.summary || 'captured channel activity'}`];
   for (const d of result.decisions) activity.push(`    - decision: ${d}`);
-  for (const name of ingestedNames) activity.push(`    - doc ingested: ${name}`);
+  for (const name of ingestedNames) activity.push(`    - doc ingested: ${neutraliseText(name)}`);
   for (const doc of classifierDocs) activity.push(`    - doc: ${doc.title}${doc.link ? ` — ${doc.link}` : ''}`);
   for (const a of result.actions) activity.push(`    - action: ${a.title}`);
   const logPath = appendActivity(vaultRoot, opts.dateStr, activity.join('\n'));

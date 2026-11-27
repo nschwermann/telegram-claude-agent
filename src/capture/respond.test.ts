@@ -110,6 +110,21 @@ test('SHADOW_MODE: the intent is logged for review and NO engine call is made', 
   }
 });
 
+test('SHADOW_MODE: the logged reason cannot open a code span or fence', async () => {
+  const root = tmpVault();
+  try {
+    const why = parseCaptureResult(
+      JSON.stringify({ worthCapturing: true, respond: { warranted: true, why: 'x `$= dv.current()`\n```dataviewjs' } }),
+    );
+    assert.equal(await maybeRespond(deps(root, { shadowMode: true }), BURST, why, [], '2026-07-13', '15:46'), 'shadow');
+    const log = readFileSync(foremanLogPath(root, '2026-07-13'), 'utf8');
+    assert.ok(log.includes('\\`$= dv.current()\\`'), 'kept, escaped');
+    assert.ok(!/(^|[^\\])`/m.test(log), 'no live backtick');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('MUTE silences him even with shadow off', async () => {
   const root = tmpVault();
   try {

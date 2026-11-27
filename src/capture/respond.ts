@@ -28,6 +28,7 @@ import { isSkipDecision } from '../engine/skip.js';
 import { deliverReply } from '../telegram/deliver.js';
 import { appendActivity, appendReviewItem } from '../vault/writer.js';
 import type { CaptureResult } from './classify.js';
+import { neutraliseText } from './writeCapture.js';
 
 const log = childLogger('respond');
 
@@ -85,7 +86,7 @@ export async function maybeRespond(
   // SHADOW: don't spend a heavy call — just record what he WOULD have spoken to, so the
   // verdict's precision can be reviewed before he's ever let loose on the channel.
   if (cfg.shadowMode) {
-    appendReviewItem(cfg.vaultPath, dateStr, `- would have spoken up: ${why}`);
+    appendReviewItem(cfg.vaultPath, dateStr, `- would have spoken up: ${neutraliseText(why)}`);
     log.info({ why }, 'SHADOW_MODE: proactive response suppressed (logged to review queue)');
     return 'shadow';
   }
@@ -171,7 +172,10 @@ export async function maybeRespond(
   appendActivity(
     cfg.vaultPath,
     dateStr,
-    [`- ${timeStr} — spoke up in the channel: ${why}`, `    - said: ${(res.text ?? '').trim().slice(0, 300)}`].join('\n'),
+    [
+      `- ${timeStr} — spoke up in the channel: ${neutraliseText(why)}`,
+      `    - said: ${neutraliseText((res.text ?? '').trim().slice(0, 300))}`,
+    ].join('\n'),
   );
 
   log.info({ costUsd: res.costUsd, text: res.text?.slice(0, 200) }, 'proactive response sent');
